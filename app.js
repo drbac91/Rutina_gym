@@ -2545,7 +2545,7 @@
   /* iOS: al cerrar el teclado Safari a veces deja la barra fija donde estaba el borde del teclado.
      Mientras se escribe la barra se esconde (encima del teclado no sirve); se vuelve a mostrar recién
      cuando el teclado terminó de cerrarse, y un scroll de 1 px en dos cuadros obliga a recalcular el borde. */
-  const editing = () => { const a = document.activeElement; return !!(a && a.matches && a.matches('input:not([type=checkbox]):not([type=radio]), textarea, select')); };
+  const editing = () => { const a = document.activeElement; return !!(a && a.matches && a.matches('input:not([type=checkbox]):not([type=radio]):not([type=date]):not([type=file]), textarea')); };   // solo lo que abre teclado
   let kbTimer = 0;
   const kbClosed = () => {
     clearTimeout(kbTimer);
@@ -2559,7 +2559,11 @@
   };
   document.addEventListener('focusin', () => { if (editing()) document.body.classList.add('kb'); });
   // Respaldo por si el alto no cambia (teclado físico, Android sin redimensionar): al salir del campo.
-  document.addEventListener('focusout', () => { clearTimeout(kbTimer); kbTimer = setTimeout(kbClosed, 700); });
+  const kbLater = () => { clearTimeout(kbTimer); kbTimer = setTimeout(kbClosed, 700); };
+  document.addEventListener('focusout', kbLater);
+  // Si un redibujo borra el campo activo, el navegador no avisa con focusout y la barra quedaba escondida.
+  new MutationObserver(() => { if (document.body.classList.contains('kb') && !editing()) kbLater(); })
+    .observe(document.body, { childList: true, subtree: true });
   if (window.visualViewport) {
     visualViewport.addEventListener('resize', () => {
       if (visualViewport.height > window.innerHeight - 60) kbClosed();
