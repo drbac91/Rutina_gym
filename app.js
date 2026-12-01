@@ -268,7 +268,7 @@
    *  después peso. Si una serie marcada ya cumple el objetivo, lo dice en vez de avisar. */
   function stallNote(s, i, withName) {
     const ex = s.exercises[i];
-    const p = !s.finished && S.progressionOf(S.exKey(ex.name));
+    const p = !s.finished && S.progressionOf(S.exKey(ex.name), !!ex.drop);
     const g = p && progGoal(ex, p);
     if (!g) return '';
     const who = withName ? esc(ex.name) + ': ' : '';
