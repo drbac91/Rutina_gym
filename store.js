@@ -1112,7 +1112,8 @@
       const top = (f) => Math.max(...prev.map(f));
       const kinds = [];
       if (now.w > top((x) => x.w)) kinds.push('peso');
-      if (now.e > top((x) => x.e)) kinds.push('1RM');
+      const prevE = top((x) => x.e);
+      if (prevE > 0 && now.e > prevE) kinds.push('1RM');   // sin 1RM anterior (todo a más de 10 reps) no es récord
       if (now.v > top((x) => x.v)) kinds.push('volumen');
       if (kinds.length) out.push({ key, name: ex.name, kinds, weight: now.w, e1rm: round2(now.e), volume: round2(now.v) });
     });
@@ -1167,15 +1168,19 @@
    *  verdict: 'subir' (tope del rango con reserva: subí un salto y volvé al piso) · 'consolidar' (tope al
    *  límite: repetí el peso) · 'reps' (mismo peso, buscá +1 rep) · 'progresa' (subiste peso o reps) ·
    *  'estancado' (varias sesiones iguales con esfuerzo alto: no subas peso) · 'retroceso' (bajan las reps con
-   *  esfuerzo alto: posible fatiga). */
-  function progressionOf(key) {
-    const hist = [];
+   *  esfuerzo alto: posible fatiga).
+   *  Compara drop set solo con drop set y normal con normal; sin `drop`, el tipo de la última sesión. */
+  function progressionOf(key, drop) {
+    let hist = [];
     sortedSessions().forEach((s) => {
       if (!s.finished) return;
       const ex = s.exercises.find((e) => exKey(e.name) === key);
       const w = ex && workSets(ex);
-      if (w) hist.push(Object.assign(w, { date: s.date, target: ex.target.reps }));
+      if (w) hist.push(Object.assign(w, { date: s.date, target: ex.target.reps, drop: ex.drop }));
     });
+    if (!hist.length) return null;
+    const kind = drop ?? hist[hist.length - 1].drop;
+    hist = hist.filter((x) => x.drop === kind);
     if (hist.length < 2) return null;
     const cur = hist[hist.length - 1], prev = hist[hist.length - 2];
     if (cur.date < daysAgoStr(PROG_MAX_DAYS)) return null;
