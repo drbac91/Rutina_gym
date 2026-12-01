@@ -2547,17 +2547,24 @@
      cuando el teclado terminó de cerrarse, y un scroll de 1 px en dos cuadros obliga a recalcular el borde. */
   const editing = () => { const a = document.activeElement; return !!(a && a.matches && a.matches('input:not([type=checkbox]):not([type=radio]):not([type=date]):not([type=file]), textarea')); };   // solo lo que abre teclado
   let kbTimer = 0;
+  /* Con el teclado abierto, el teléfono corre la parte visible sin mover lo fijo arriba: el contador de
+     series quedaba fuera de la pantalla. Se baja lo mismo que se corrió. */
+  const stickTop = () => {
+    const v = window.visualViewport, on = v && document.body.classList.contains('kb');
+    document.documentElement.style.setProperty('--vvt', (on ? Math.max(0, v.offsetTop) : 0) + 'px');
+  };
   const kbClosed = () => {
     clearTimeout(kbTimer);
     if (!document.body.classList.contains('kb') || editing()) return;
     document.body.classList.remove('kb');
+    stickTop();
     requestAnimationFrame(() => {
       const y = window.scrollY;
       window.scrollTo(0, y + 1);
       requestAnimationFrame(() => window.scrollTo(0, y));
     });
   };
-  document.addEventListener('focusin', () => { if (editing()) document.body.classList.add('kb'); });
+  document.addEventListener('focusin', () => { if (editing()) { document.body.classList.add('kb'); stickTop(); } });
   // Respaldo por si el alto no cambia (teclado físico, Android sin redimensionar): al salir del campo.
   const kbLater = () => { clearTimeout(kbTimer); kbTimer = setTimeout(kbClosed, 700); };
   document.addEventListener('focusout', kbLater);
@@ -2567,7 +2574,9 @@
   if (window.visualViewport) {
     visualViewport.addEventListener('resize', () => {
       if (visualViewport.height > window.innerHeight - 60) kbClosed();
+      stickTop();
     });
+    visualViewport.addEventListener('scroll', stickTop);
   }
 
   $view.addEventListener('focusout', () => {
