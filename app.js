@@ -1712,6 +1712,14 @@
   /** Hay nube disponible pero todavía no inició sesión ni eligió "sin cuenta". */
   const gated = () => !!(window.Cloud && Cloud.available && !Cloud.user && !Cloud.skipped);
 
+  /** Sesión en curso: baja al primer ejercicio pendiente. Si es el primero, la pantalla queda arriba. */
+  function toPending() {
+    const s = ui.tab === 'train' && !ui.editId && currentSession();
+    const card = s && !s.finished && $view.querySelector('.ex:not(.done)');
+    if (card && card !== $view.querySelector('.ex')) card.scrollIntoView({ block: 'start' });
+  }
+
+  let opening = true;  // al abrir la app también se va al primer pendiente
   let shownDay = '';   // día de la última pantalla dibujada (para detectar el cambio de día)
   function render() {
     shownDay = S.todayStr();
@@ -1726,6 +1734,7 @@
       window.scrollTo(0, y);   // Safari sube la página mientras los gráficos están vacíos
     }
     restSync();
+    if (opening) { opening = false; toPending(); }
   }
 
   /** Indicador chico arriba a la derecha con el estado de la sincronización. */
@@ -1743,6 +1752,7 @@
     render();
     $view.classList.remove('enter'); void $view.offsetWidth; $view.classList.add('enter');
     window.scrollTo(0, 0);
+    toPending();
   }
 
   /* ======================================================================
