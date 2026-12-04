@@ -1752,11 +1752,11 @@
     updateSyncBadge();
     if (gated()) { $view.innerHTML = viewLogin(); return; }
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === ui.tab));
-    const y = window.scrollY;
+    const y = $view.scrollTop;
     $view.innerHTML = views[ui.tab]();
     if (ui.tab === 'progress') {
       drawChart(); drawSvgCharts();
-      window.scrollTo(0, y);   // Safari sube la página mientras los gráficos están vacíos
+      $view.scrollTop = y;   // Safari sube la página mientras los gráficos están vacíos
     }
     restSync();
     if (opening) { opening = false; toPending(); }
@@ -1776,7 +1776,7 @@
     ui.tab = tab; ui.sel = null;
     render();
     $view.classList.remove('enter'); void $view.offsetWidth; $view.classList.add('enter');
-    window.scrollTo(0, 0);
+    $view.scrollTop = 0;
     toPending();
   }
 
@@ -1898,8 +1898,8 @@
     };
     const tick = () => {
       const edge = 70, step = 14;
-      if (y < edge) window.scrollBy(0, -step * (1 - Math.max(y, 0) / edge) - 2);
-      else if (y > window.innerHeight - edge) window.scrollBy(0, step * (1 - Math.max(window.innerHeight - y, 0) / edge) + 2);
+      if (y < edge) $view.scrollBy(0, -step * (1 - Math.max(y, 0) / edge) - 2);
+      else if (y > window.innerHeight - edge) $view.scrollBy(0, step * (1 - Math.max(window.innerHeight - y, 0) / edge) + 2);
       place();
       raf = requestAnimationFrame(tick);
     };
@@ -1940,7 +1940,7 @@
 
     switch (act) {
       /* --- entrenar --- */
-      case 'start': S.startSession(btn.dataset.day); render(); window.scrollTo(0, 0); break;
+      case 'start': S.startSession(btn.dataset.day); render(); $view.scrollTop = 0; break;
       case 'w-': case 'w+': case 'dw-': case 'dw+': {
         const input = btn.parentElement.querySelector('input');
         const f = input.dataset.f;                         // weight | side | bricks (con "d" adelante: drop)
@@ -1967,7 +1967,7 @@
         S.setSessionBar(c.ex, Number(btn.dataset.bar)); fillFromLast(c.s, c.ex); render();
         break;
       case 'change-day':
-        if (!c.s.exercises.some((ex) => ex.sets.some((st) => st.done))) { S.deleteSession(c.s.id); render(); window.scrollTo(0, 0); }
+        if (!c.s.exercises.some((ex) => ex.sets.some((st) => st.done))) { S.deleteSession(c.s.id); render(); $view.scrollTop = 0; }
         break;
       case 'session-today':
         c.s.date = S.todayStr(); c.s.created = Date.now(); S.commit();   // hoy también es el nuevo inicio: la duración cuenta desde ahora
@@ -2263,7 +2263,7 @@
         S.markExported(); toast('Backup descargado'); if (ui.tab === 'history') render();
         break;
       case 'export-csv': download(`historial-gym-${S.todayStr()}.csv`, S.exportCSV(), 'text/csv;charset=utf-8'); toast('CSV descargado'); break;
-      case 'prog-sec': ui.progSec = btn.dataset.sec; S.setPref('progSec', ui.progSec); render(); window.scrollTo(0, 0); break;
+      case 'prog-sec': ui.progSec = btn.dataset.sec; S.setPref('progSec', ui.progSec); render(); $view.scrollTop = 0; break;
       case 'import-json': document.getElementById('file').click(); break;
       case 'restore-backup': {
         const at = Number(btn.dataset.at);
@@ -2579,7 +2579,7 @@
   };
   /* iOS: al cerrar el teclado Safari a veces deja la barra fija donde estaba el borde del teclado.
      Mientras se escribe la barra se esconde (encima del teclado no sirve); se vuelve a mostrar recién
-     cuando el teclado terminó de cerrarse, y un scroll de 1 px en dos cuadros obliga a recalcular el borde. */
+     cuando el teclado terminó de cerrarse, y además la página en sí no se desliza (styles.css), y al cerrar se vuelve a su lugar. */
   const editing = () => { const a = document.activeElement; return !!(a && a.matches && a.matches('input:not([type=checkbox]):not([type=radio]):not([type=date]):not([type=file]), textarea')); };   // solo lo que abre teclado
   let kbTimer = 0;
   /* Con el teclado abierto, el teléfono corre la parte visible sin mover lo fijo arriba: el contador de
@@ -2593,11 +2593,8 @@
     if (!document.body.classList.contains('kb') || editing()) return;
     document.body.classList.remove('kb');
     stickTop();
-    requestAnimationFrame(() => {
-      const y = window.scrollY;
-      window.scrollTo(0, y + 1);
-      requestAnimationFrame(() => window.scrollTo(0, y));
-    });
+    // Si iOS corrió la página para mostrar el campo, vuelve a su lugar.
+    requestAnimationFrame(() => window.scrollTo(0, 0));
   };
   document.addEventListener('focusin', () => { if (editing()) { document.body.classList.add('kb'); stickTop(); } });
   // Respaldo por si el alto no cambia (teclado físico, Android sin redimensionar): al salir del campo.
