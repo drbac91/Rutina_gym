@@ -92,15 +92,16 @@
    *  options: [{ label, value, cls }]. Devuelve una promesa con el value elegido, o null si se
    *  cierra sin elegir (tocar afuera o Esc). Los toques del primer instante se ignoran: así un
    *  doble toque en el botón que la abrió no elige una opción sin querer. */
-  function choose(title, html, options) {
+  function choose(title, html, options, extra) {
     return new Promise((resolve) => {
       const opened = Date.now();
       const box = document.createElement('div');
-      box.className = 'sheet-bg';
+      box.className = 'sheet-bg' + (extra ? ' ' + extra.cls : '');
       box.innerHTML = `
         <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-t">
+          ${extra ? `<div class="pr-n">${extra.hero}</div>` : ''}
           <h2 id="sheet-t">${esc(title)}</h2>
-          ${html ? `<p class="muted">${html}</p>` : ''}
+          ${!html ? '' : extra ? `<div>${html}</div>` : `<p class="muted">${html}</p>`}
           <div class="stack">${options.map((o, i) =>
             `<button class="block ${o.cls || ''}" data-i="${i}">${esc(o.label)}</button>`).join('')}</div>
         </div>`;
@@ -258,10 +259,22 @@
   /** Objetivo de hoy según la doble progresión: { w, reps } o null. */
   function progGoal(ex, p) {
     const [lo, hi] = p.range, minR = Math.min(...p.reps);
+    if (p.drop) return { w: p.weight + (p.verdict !== 'subir' ? 0 : loadMode(ex) === 'bricks' ? S.BRICK_KG : unit() === 'lb' ? 5 : 2.5), reps: lo };
     if (p.verdict === 'subir') return { w: p.weight + (loadMode(ex) === 'bricks' ? S.BRICK_KG : unit() === 'lb' ? 5 : 2.5), reps: lo };
     if (p.verdict === 'reps' || p.verdict === 'estancado') return { w: p.weight, reps: Math.min(hi, minR + 1) };
-    if (p.verdict === 'consolidar' || p.verdict === 'retroceso') return { w: p.weight, reps: Math.min(hi, Math.max(lo, minR)) };
+    if (p.verdict === 'consolidar' || p.verdict === 'retroceso') return { w: p.weight, reps: lo < hi ? Math.min(hi, Math.max(lo, minR)) : Math.min(hi, minR + 1) };
     return null;
+  }
+
+  /** Aviso de un drop set: habla de las dos partes y de todas las series. */
+  function dropText(p, w, who) {
+    const d = p.drop, plan = `${p.range[0]} + ${d.reps} en las ${d.sets} series`;
+    const kg = `<b>${fmt(w)}${d.weight && p.verdict !== 'subir' ? ' + ' + fmt(d.weight) : ''} ${unit()}</b>`;
+    const done = `La última vez hiciste ${d.done} de ${d.total} reps.`;
+    if (p.verdict === 'subir') return `<b>${who}Listo para subir:</b> completaste ${plan}. Probá ${kg} y subí también un salto la segunda parte.`;
+    if (p.verdict === 'estancado') return `<b>${who}Estancado:</b> ${p.sessions} sesiones sin sumar reps. ${done} No subas: repetí ${kg} y descansá más entre series.`;
+    if (p.verdict === 'progresa') return '';
+    return `<b>${who}Repetí ${kg}</b> y buscá completar ${plan}. ${done}`;
   }
 
   /** Aviso de progresión en la tarjeta (solo en la sesión en curso): primero reps dentro del rango,
@@ -273,21 +286,24 @@
     if (!g) return '';
     const who = withName ? esc(ex.name) + ': ' : '';
     const attrs = `data-stall="${i}" data-named="${withName ? 1 : ''}"`;
-    const met = ex.sets.find((st) => st.done && st.weight >= g.w && st.reps >= g.reps);
-    if (met) return `<div class="note stall-ok" ${attrs}><b>${who}Objetivo cumplido:</b> ${fmt(met.weight)} ${unit()} × ${met.reps}</div>`;
     const [lo, hi] = p.range, mode = loadMode(ex);
+    const ok = ex.sets.filter((st) => st.done && st.weight >= g.w && st.reps >= g.reps && (!p.drop || (st.drop && st.drop.reps >= p.drop.reps)));
+    // Con número fijo o drop set, el objetivo es de todas las series; con rango escrito alcanza una.
+    if (ok.length >= (lo < hi ? 1 : ex.sets.length)) return `<div class="note stall-ok" ${attrs}><b>${who}Objetivo cumplido:</b> ${fmt(ok[0].weight)} ${unit()} × ${g.reps}${p.drop ? ' + ' + p.drop.reps : ''}${lo < hi ? '' : ' en todas las series'}</div>`;
     const bar = mode === 'bar' && ex.bar != null ? ex.bar : 0;
     const how = bar ? ` (${fmt((g.w - bar) / 2)} por lado)` : mode === 'bricks' ? ` (${fmt(g.w / S.BRICK_KG)} bloques)` : '';
     const goal = `<b>${fmt(g.w)} ${unit()} × ${g.reps}</b>${how}`;
     const rir = p.effort ? '' : ' Anotá el RIR para un consejo más preciso.';
-    const txt = {
-      subir: `<b>${who}Listo para subir:</b> probá ${goal}. Llegaste al tope del rango (${lo}-${hi}) ${p.why.includes('reserva') ? 'con reps de reserva' : 'dos veces seguidas'}.`,
-      consolidar: `<b>${who}Repetí el peso:</b> ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}. Subí cuando llegues a ${hi} con al menos 1 rep de reserva.`,
-      reps: `<b>${who}Objetivo:</b> ${goal} (rango ${lo}-${hi}). Primero reps, después peso.`,
+    const goalTop = lo < hi ? `llegues a ${hi}` : `completes ${p.sets}×${hi}`;
+    const txt = p.drop ? dropText(p, g.w, who) : {
+      subir: `<b>${who}Listo para subir:</b> probá ${goal}. ${lo < hi ? `Llegaste al tope del rango (${lo}-${hi})` : `Completaste ${p.sets}×${hi}`} ${p.why.includes('reserva') ? 'con reps de reserva' : 'dos veces seguidas'}.`,
+      consolidar: `<b>${who}Repetí el peso:</b> ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}. Subí cuando ${goalTop} con al menos 1 rep de reserva.`,
+      reps: `<b>${who}Objetivo:</b> ${goal} (${lo < hi ? `rango ${lo}-${hi}` : `meta ${p.sets}×${hi}`}). Primero reps, después peso.`,
       estancado: `<b>${who}Estancado:</b> ${p.sessions} sesiones con ${fmt(p.weight)} ${unit()} sin sumar reps. No subas el peso: buscá ${goal}, descansá más entre series o hacé una semana más liviana.${rir}`,
       retroceso: `<b>${who}Bajaron tus reps</b> dos sesiones seguidas, al límite: posible cansancio. Repetí ${goal} o hacé una semana más liviana.`,
     }[p.verdict];
-    const warn = ['estancado', 'retroceso'].includes(p.verdict) || (p.verdict === 'consolidar' && p.why.includes('debajo'));
+    if (!txt) return '';
+    const warn = ['estancado', 'retroceso'].includes(p.verdict) || (p.verdict === 'consolidar' && /debajo|todavía/.test(p.why));
     return `<div class="note ${warn ? 'revisar' : ''}" ${attrs}>${txt}</div>`;
   }
 
@@ -762,11 +778,20 @@
     // Resumen sobrio de marcas: solo al terminar una sesión nueva y si hubo alguna.
     const prs = editing ? [] : S.sessionPRs(live.id);
     if (prs.length) {
-      const lines = prs.map((p) => `${esc(p.name)}: ${p.kinds.map((k) => k === 'peso' ? `peso ${fmt(p.weight)} kg`
-        : k === '1RM' ? `1RM est. ${fmt(p.e1rm)} kg` : `volumen ${fmt(p.volume)} kg`).join(' · ')}`);
-      await choose(prs.length === 1 ? 'Una marca nueva hoy' : `${prs.length} marcas nuevas hoy`, lines.join('<br>'),
-        [{ label: 'Listo', value: true, cls: 'primary' }]);
+      await celebrate(prs);
     }
+  }
+
+  /** Marcas nuevas a pantalla completa: número grande y cada logro como "antes → ahora". */
+  function celebrate(prs) {
+    const LABEL = { peso: ['Más peso que nunca', 'weight'], '1RM': ['Tu máximo estimado (1 rep)', 'e1rm'], volumen: ['Kilos totales levantados', 'volume'] };
+    const rows = prs.map((p, i) => `<li style="--i:${i}"><b>${esc(p.name)}</b>${p.kinds.map((k) => {
+      const [label, f] = LABEL[k];
+      return `<span>${label}</span><span class="pr-vals">${fmt(p.before[f])} → <em>${fmt(p[f])} ${unit()}</em></span>`;
+    }).join('')}</li>`).join('');
+    const n = prs.reduce((a, p) => a + p.kinds.length, 0);
+    return choose(n === 1 ? 'marca nueva' : 'marcas nuevas', `<p>Hoy superaste tus límites.</p><ul>${rows}</ul>`,
+      [{ label: 'Listo', value: true, cls: 'primary' }], { cls: 'prs', hero: n });
   }
 
   /** Abre la ventana de opciones de finalizar, bloqueando un segundo "Finalizar" mientras está abierta. */
@@ -1027,14 +1052,14 @@
       retroceso: `<span class="warn-txt">bajan las reps</span> con ${w(p)}, al límite: posible cansancio.`,
       estancado: `<span class="warn-txt">estancado</span>: ${p.sessions} sesiones con ${w(p)} sin sumar reps. No subas el peso.`,
       consolidar: `repetí ${w(p)} (${esc(p.why)}).`,
-      subir: `listo para subir de ${w(p)}: llegaste a ${p.range[1]} reps.`,
+      subir: `listo para subir de ${w(p)}: ${esc(p.why)}.`,
     }[p.verdict]);
     const skips = S.skipPatterns().map((x) => `<div class="hist-ex"><b>${esc(x.name)}:</b> <span class="warn-txt">lo vas salteando</span>: sin hacer en ${x.count} de las últimas ${x.of} sesiones.</div>`).join('');
     const body = list.length || skips
       ? skips + list.map((x) => `<div class="hist-ex"><b>${esc(x.name)}:</b> ${line(x)}</div>`).join('')
       : '<p class="muted">Nada para revisar: venís sumando reps o peso, o todavía faltan datos (hacen falta 2 sesiones del ejercicio en las últimas 5 semanas).</p>';
     return `<div class="card"><h2>Estancamientos y próximos pasos</h2>${body}
-      <p class="muted">Primero reps, después peso: con el mismo peso buscás llegar al tope del rango de reps (el de la rutina; si dice un número, se deduce: 8 → 8-12, 3 → 3-6). Subís cuando llegás al tope con reserva (RIR 2 o más, o RPE 8 o menos) o dos veces seguidas. Estancado = ${S.PROG_STALL_SESSIONS} sesiones iguales sin reserva. También te avisa en la tarjeta del ejercicio cuando entrenás.</p></div>`;
+      <p class="muted">Primero reps, después peso: con el mismo peso buscás llegar a la meta de reps (si la rutina dice un número, la meta es completarlo en todas las series; en drop sets, las dos partes). Subís cuando llegás con reserva (RIR 2 o más, o RPE 8 o menos) o dos veces seguidas. Estancado = ${S.PROG_STALL_SESSIONS} sesiones iguales sin reserva. También te avisa en la tarjeta del ejercicio cuando entrenás.</p></div>`;
   }
 
   /** Peso corporal: se carga acá y cada valor rige como referencia hasta el siguiente. */
