@@ -1403,17 +1403,17 @@
   }
 
   /** Ejercicios que la sesión `s` puede completar como complemento: los "sin hacer" (`skipped`) de la última
-   *  sesión del mismo día, solo si esa sesión es del ciclo en curso o es el último día del ciclo anterior
+   *  sesión del mismo día, solo si esa sesión es del ciclo en curso o del ciclo anterior (cualquier día)
    *  y `s` es la 1ª o 2ª del ciclo nuevo. Los que ya completó otro complemento no vuelven a salir.
    *  Devuelve { from, names } o null. */
   function pendingFor(s) {
     const c = cycles(), last = c.list[c.list.length - 1];
     const ids = new Set(c.open || []);
-    if (last && ids.size < 2) ids.add(last.ids[last.ids.length - 1]);
+    if (last && ids.size < 2) last.ids.forEach((id) => ids.add(id));
     const day = { id: s.dayId, name: s.dayName };
     const all = sortedSessions().filter((o) => o.finished && o.id !== s.id);
-    const prev = all.filter((o) => !o.extra && ids.has(o.id) && isDay(o, day) && (o.skipped || []).length).pop();
-    if (!prev) return null;
+    const prev = all.filter((o) => !o.extra && ids.has(o.id) && isDay(o, day)).pop();
+    if (!prev || !(prev.skipped || []).length) return null;
     const done = new Set();
     all.slice(all.indexOf(prev) + 1).filter((o) => o.extra && isDay(o, day)).forEach((o) =>
       o.exercises.forEach((ex) => { if (ex.sets.some((st) => st.done)) done.add(exKey(ex.name)); }));
