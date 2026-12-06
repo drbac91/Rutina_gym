@@ -758,7 +758,7 @@
           if (exKey(ex.name) !== key) continue;
           const done = ex.sets.filter((st) => st.done);
           if (done.length) {
-            return { date: s.date, dayId: s.dayId, dayName: s.dayName, bar: ex.bar != null ? ex.bar : null,
+            return { date: s.date, dayId: s.dayId, dayName: s.dayName, bar: ex.bar != null ? ex.bar : null, rpe: ex.rpe ?? null,
                      sets: done.map((st) => Object.assign({}, st, { drop: st.drop ? Object.assign({}, st.drop) : null })) };
           }
         }
@@ -974,12 +974,33 @@
    *  con otros identificadores), por el nombre del día. */
   const isDay = (s, day) => s.dayId === day.id || (!!s.dayName && normName(s.dayName) === normName(day.name));
 
-  /** Sesiones terminadas de un día de rutina, en orden: [{ date, volume }]. */
+  /** Complementos que completan la sesión `s`: los `extra` de su día hasta la siguiente sesión real de ese día. */
+  function extrasOf(s) {
+    const day = { id: s.dayId, name: s.dayName }, out = [];
+    if (s.extra) return out;
+    const all = sortedSessions().filter((o) => o.finished && isDay(o, day));
+    for (let i = all.findIndex((o) => o.id === s.id) + 1; i > 0 && i < all.length && all[i].extra; i++) out.push(all[i]);
+    return out;
+  }
+
+  /** Lo que de verdad quedó sin hacer en `s`, descontando lo completado por sus complementos. */
+  function stillSkipped(s) {
+    if (!(s.skipped || []).length) return [];
+    const done = new Set(extrasOf(s).flatMap((o) => o.exercises.filter((ex) => ex.sets.some((st) => st.done)).map((ex) => exKey(ex.name))));
+    return s.skipped.filter((n) => !done.has(exKey(n)));
+  }
+
+  /** Sesiones terminadas de un día de rutina, en orden: [{ date, volume }]. Un complemento se suma a su sesión. */
   const dayVolumes = (dayId) => {
     const day = find(state.routine.days, dayId);
     return sortedSessions()
       .filter((s) => s.finished && (day ? isDay(s, day) : s.dayId === dayId))
-      .map((s) => ({ date: s.date, volume: round2(sessionVolume(s)), skipped: s.skipped || [] }));
+      .reduce((out, s) => {
+        const v = sessionVolume(s), base = out[out.length - 1];
+        if (s.extra && base) base.volume = round2(base.volume + v);
+        else out.push({ date: s.date, volume: round2(v), skipped: stillSkipped(s) });
+        return out;
+      }, []);
   };
 
   /** Por cada día de la rutina: última vez que se hizo ({ date, order } u null) y cuántas veces en
@@ -1023,7 +1044,7 @@
     let acc = new Set(), tramo = [], R;
     const close = (changed) => {
       const days = daysOf(R);
-      const volume = round2(tramo.reduce((a, x) => a + sessionVolume(x), 0));
+      const volume = round2(tramo.flatMap((x) => [x, ...extrasOf(x)]).reduce((a, x) => a + sessionVolume(x), 0));
       // De otra rutina, o ninguna sesión es de un día de la rutina (rutina vieja, sin datos): no se le "piden" días.
       const old = R !== r || !days.some((d) => acc.has(d.id));
       const unknown = !R || !days.some((d) => acc.has(d.id));
@@ -1290,9 +1311,11 @@
     if (!fin.length) return null;
     const cur = weekStart(todayStr());
     const week = fin.some((s) => weekStart(s.date) === cur) ? cur : weekStart(fin[fin.length - 1].date);
-    const sessions = fin.filter((s) => weekStart(s.date) === week).map((s) => ({
-      dayName: s.dayName || 'Sesión', date: s.date, minutes: sessionMinutes(s), skipped: s.skipped || [],
-      sets: s.exercises.reduce((n, ex) => n + ex.sets.filter((x) => x.done).length, 0),
+    const inWeek = fin.filter((s) => weekStart(s.date) === week);
+    const merged = new Set(inWeek.flatMap((s) => extrasOf(s).map((o) => o.id)));   // van dentro de su día
+    const sessions = inWeek.filter((s) => !merged.has(s.id)).map((s) => ({
+      id: s.id, dayName: s.dayName || 'Sesión', date: s.date, minutes: sessionMinutes(s), skipped: stillSkipped(s),
+      sets: [s, ...extrasOf(s)].flatMap((o) => o.exercises).reduce((n, ex) => n + ex.sets.filter((x) => x.done).length, 0),
     }));
     const stalled = exerciseNames().map(({ key, name }) => ({ name, p: progressionOf(key) }))
       .filter((x) => x.p && (x.p.verdict === 'estancado' || x.p.verdict === 'retroceso'))
@@ -1725,7 +1748,7 @@
     addExercise, deleteExercise, reinsertExercise, moveExercise, moveExerciseTo, moveExerciseToDay,
     exKey, joinExercises, splitExercise, aliasesOf, normAliases,
     BARS, BRICK_KG, MUSCLES, LEGACY_MUSCLES, BACK_MUSCLES, E1RM_MAX_REPS, SECONDARY_MUSCLE_FACTOR, EFFECTIVE_RIR_MAX,
-    e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, sessionMinutes,
+    e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, sessionMinutes,
     mergeRemoteExtras, bodyweightSeries, bodyweightAt, setBodyweight, deleteBodyweight, normBodyweights, setSessionBodyweight, setSessionExtra, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
     isDropExercise, blankDrop, setVolume, groupRuns, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
     bricksTotal, bricksOf, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,

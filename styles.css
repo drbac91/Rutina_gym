@@ -650,6 +650,7 @@ button.pal[aria-checked="true"] { color: var(--text); font-weight: 600; }
 .sharebar { position: sticky; top: calc(8px + env(safe-area-inset-top)); z-index: 5; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; margin: 0 0 12px; background: var(--material); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-radius: var(--radius-sm); }
 .sharebar span { flex: 1; }
 .sharebar button { min-height: 40px; padding: 0 14px; }
+.card:has(.pick) { cursor: pointer; }
 .card.picked { box-shadow: inset 0 0 0 2px var(--accent); }
 .ex-head:has(.pick) { align-items: center; }
 .ex-head:has(.pick) h3 { flex: 1; margin: 0; }

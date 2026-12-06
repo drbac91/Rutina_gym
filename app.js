@@ -248,7 +248,8 @@
     const otherDay = last.dayId !== s.dayId && last.dayName ? ' · ' + esc(last.dayName) : '';
     const r = prevRir(last.sets);
     const body = last.sets.map((st, i) => fmtSet(st) + (r && r.each && r.each[i] != null ? ` (RIR ${r.each[i]})` : '')).join(' · ');
-    return `Última vez (${fmtShort(last.date)}${otherDay}): ` + body + (r && r.all != null ? ` · RIR ${r.all} en todas` : '');
+    return `Última vez (${fmtShort(last.date)}${otherDay}): ` + body + (r && r.all != null ? ` · RIR ${r.all} en todas` : '')
+      + (S.opt('rpe') && last.rpe != null ? ` · RPE ${fmt(last.rpe)}` : '');
   }
 
   const targetText = (ex) => {
@@ -274,6 +275,7 @@
     if (p.verdict === 'subir') return `<b>${who}Listo para subir:</b> completaste ${plan}. Probá ${kg} y subí también un salto la segunda parte.`;
     if (p.verdict === 'estancado') return `<b>${who}Estancado:</b> ${p.sessions} sesiones sin sumar reps. ${done} No subas: repetí ${kg} y descansá más entre series.`;
     if (p.verdict === 'progresa') return '';
+    if (p.verdict === 'consolidar' && d.done >= d.total) return `<b>${who}Repetí ${kg}:</b> la última vez completaste ${plan}, ${p.why.includes('límite') ? 'pero al límite (RIR 0). Subí cuando lo completes con al menos 1 rep de reserva' : 'por primera vez. Si lo repetís sin ir al límite, subís'}.`;
     return `<b>${who}Repetí ${kg}</b> y buscá completar ${plan}. ${done}`;
   }
 
@@ -836,7 +838,7 @@
         </div>
         <p class="muted">Volumen: ${fmt(vol)} ${unit()}${S.sessionMinutes(s) != null ? ' · ' + S.sessionMinutes(s) + ' min' : ''}${s.bodyweight ? ' · peso corporal ' + fmt(s.bodyweight) + ' ' + unit() : ''}</p>
         ${exs}
-        ${s.skipped ? `<div class="hist-ex muted"><span class="warn-txt">Sin hacer (${s.skipped.length} de ${s.skipped.length + s.exercises.length}):</span> ${s.skipped.map(esc).join(', ')}</div>` : ''}
+        ${S.stillSkipped(s).length ? `<div class="hist-ex muted"><span class="warn-txt">Sin hacer (${S.stillSkipped(s).length} de ${s.skipped.length + s.exercises.length}):</span> ${S.stillSkipped(s).map(esc).join(', ')}</div>` : ''}
         ${sel ? '' : `<div class="row" style="margin-top:10px">
           <button data-act="edit-session">${s.finished ? 'Editar' : 'Continuar'}</button>
           <button data-act="del-session" class="danger">Borrar</button>
@@ -853,20 +855,27 @@
     return [best ? `1RM ≈ ${fmt(Math.round(best))} ${unit()}` : '', rirTxt, S.opt('rpe') && ex.rpe != null ? `RPE ${fmt(ex.rpe)}` : ''].filter(Boolean).join(' · ');
   }
 
-  /** Texto corto y legible de las sesiones elegidas (del día más viejo al más nuevo), para WhatsApp. */
+  /** Un día completo en texto: lo hecho (con sus complementos adentro) y lo que quedó sin hacer. */
+  function dayText(s) {
+    const min = S.sessionMinutes(s), extras = S.extrasOf(s);
+    const head = `*${s.dayName || 'Sesión'}${s.extra ? ' (complemento)' : ''}* · ${fmtDate(s.date)}${min != null ? ' · ' + min + ' min' : ''}`
+      + (extras.length ? ` · completado el ${extras.map((o) => fmtShort(o.date)).join(' y ')}` : '');
+    const lines = [s, ...extras].flatMap((o) => o.exercises).map((ex) => {
+      const sets = ex.sets.filter((x) => x.done).map(fmtSet).join(', ');
+      if (!sets) return '';
+      const extra = exMetrics(ex);
+      return `• ${ex.name}: ${sets} ${unit()}${extra ? ' · ' + extra : ''}`;
+    }).filter(Boolean);
+    const skipped = S.stillSkipped(s);
+    if (skipped.length) lines.push(`Sin hacer: ${skipped.join(', ')}`);
+    return [head, ...lines].join('\n');
+  }
+
+  /** Texto de las sesiones elegidas (del día más viejo al más nuevo), para WhatsApp. */
   function shareText(ids) {
     const list = S.sessions().filter((x) => ids.has(x.id)).sort((a, b) => (a.date < b.date ? -1 : 1));
-    return list.map((s) => {
-      const min = S.sessionMinutes(s);
-      const head = `*${s.dayName || 'Sesión'}* · ${fmtDate(s.date)}${min != null ? ' · ' + min + ' min' : ''}`;
-      const lines = s.exercises.map((ex) => {
-        const sets = ex.sets.filter((x) => x.done).map(fmtSet).join(', ');
-        if (!sets) return '';
-        const extra = exMetrics(ex);
-        return `• ${ex.name}: ${sets} ${unit()}${extra ? ' · ' + extra : ''}`;
-      }).filter(Boolean);
-      return [head, ...lines].join('\n');
-    }).join('\n\n');
+    const inside = new Set(list.flatMap((s) => S.extrasOf(s).map((o) => o.id)));
+    return list.filter((s) => !inside.has(s.id)).map(dayText).join('\n\n');
   }
 
   /** Manda un texto por el menú de compartir (WhatsApp) o, si no hay, lo copia. */
@@ -881,19 +890,17 @@
   }
   const shareSessions = () => sendText(shareText(ui.sel));
 
-  /** Resumen corto de la semana para mandarle al profe: días hechos, ejercicios sin hacer y estancados. */
+  /** Resumen de la semana para el profe: cada día con todo lo que hice, y lo estancado. */
   function weekText() {
     const r = S.weekReport();
     if (!r) return '';
     const end = new Date(r.week + 'T00:00'); end.setDate(end.getDate() + 6);
     const endStr = end.getFullYear() + '-' + String(end.getMonth() + 1).padStart(2, '0') + '-' + String(end.getDate()).padStart(2, '0');
     const sets = r.sessions.reduce((n, s) => n + s.sets, 0);
+    const all = S.sessions();
     const lines = [`*Resumen de la semana* (${fmtShort(r.week)} al ${fmtShort(endStr)})`,
       `Entrené ${r.sessions.length} ${r.sessions.length === 1 ? 'día' : 'días'} · ${sets} series`];
-    r.sessions.forEach((s) => {
-      lines.push(`• ${s.dayName} · ${fmtDate(s.date)}${s.minutes != null ? ' · ' + s.minutes + ' min' : ''}`);
-      if (s.skipped.length) lines.push(`   Sin hacer: ${s.skipped.join(', ')}`);
-    });
+    r.sessions.forEach((x) => lines.push('', dayText(all.find((s) => s.id === x.id))));
     if (r.stalled.length) {
       lines.push('', 'Para revisar:');
       r.stalled.forEach((x) => lines.push(x.verdict === 'estancado'
@@ -2398,6 +2405,12 @@
   });
 
   /* Al salir de un campo inválido, vuelve al último valor guardado. */
+  /* Eligiendo sesiones para mandar: tocar en cualquier parte de la tarjeta la marca. */
+  $view.addEventListener('click', (e) => {
+    const card = ui.sel && e.target.closest('article[data-sid]');
+    if (card && !e.target.closest('.pick')) card.querySelector('input[data-pick]').click();
+  });
+
   $view.addEventListener('change', (e) => {
     const el = e.target;
     if (el.matches && el.matches('input[data-pick]')) {
