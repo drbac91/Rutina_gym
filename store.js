@@ -1311,9 +1311,11 @@
     if (!fin.length) return null;
     const cur = weekStart(todayStr());
     const week = fin.some((s) => weekStart(s.date) === cur) ? cur : weekStart(fin[fin.length - 1].date);
-    const sessions = fin.filter((s) => weekStart(s.date) === week).map((s) => ({
-      dayName: s.dayName || 'Sesión', date: s.date, minutes: sessionMinutes(s), skipped: stillSkipped(s),
-      sets: s.exercises.reduce((n, ex) => n + ex.sets.filter((x) => x.done).length, 0),
+    const inWeek = fin.filter((s) => weekStart(s.date) === week);
+    const merged = new Set(inWeek.flatMap((s) => extrasOf(s).map((o) => o.id)));   // van dentro de su día
+    const sessions = inWeek.filter((s) => !merged.has(s.id)).map((s) => ({
+      id: s.id, dayName: s.dayName || 'Sesión', date: s.date, minutes: sessionMinutes(s), skipped: stillSkipped(s),
+      sets: [s, ...extrasOf(s)].flatMap((o) => o.exercises).reduce((n, ex) => n + ex.sets.filter((x) => x.done).length, 0),
     }));
     const stalled = exerciseNames().map(({ key, name }) => ({ name, p: progressionOf(key) }))
       .filter((x) => x.p && (x.p.verdict === 'estancado' || x.p.verdict === 'retroceso'))
@@ -1746,7 +1748,7 @@
     addExercise, deleteExercise, reinsertExercise, moveExercise, moveExerciseTo, moveExerciseToDay,
     exKey, joinExercises, splitExercise, aliasesOf, normAliases,
     BARS, BRICK_KG, MUSCLES, LEGACY_MUSCLES, BACK_MUSCLES, E1RM_MAX_REPS, SECONDARY_MUSCLE_FACTOR, EFFECTIVE_RIR_MAX,
-    e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, sessionMinutes,
+    e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, sessionMinutes,
     mergeRemoteExtras, bodyweightSeries, bodyweightAt, setBodyweight, deleteBodyweight, normBodyweights, setSessionBodyweight, setSessionExtra, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
     isDropExercise, blankDrop, setVolume, groupRuns, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
     bricksTotal, bricksOf, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
