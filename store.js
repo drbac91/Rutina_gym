@@ -758,7 +758,7 @@
           if (exKey(ex.name) !== key) continue;
           const done = ex.sets.filter((st) => st.done);
           if (done.length) {
-            return { date: s.date, dayId: s.dayId, dayName: s.dayName, bar: ex.bar != null ? ex.bar : null,
+            return { date: s.date, dayId: s.dayId, dayName: s.dayName, bar: ex.bar != null ? ex.bar : null, rpe: ex.rpe ?? null,
                      sets: done.map((st) => Object.assign({}, st, { drop: st.drop ? Object.assign({}, st.drop) : null })) };
           }
         }

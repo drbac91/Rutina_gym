@@ -248,7 +248,8 @@
     const otherDay = last.dayId !== s.dayId && last.dayName ? ' · ' + esc(last.dayName) : '';
     const r = prevRir(last.sets);
     const body = last.sets.map((st, i) => fmtSet(st) + (r && r.each && r.each[i] != null ? ` (RIR ${r.each[i]})` : '')).join(' · ');
-    return `Última vez (${fmtShort(last.date)}${otherDay}): ` + body + (r && r.all != null ? ` · RIR ${r.all} en todas` : '');
+    return `Última vez (${fmtShort(last.date)}${otherDay}): ` + body + (r && r.all != null ? ` · RIR ${r.all} en todas` : '')
+      + (S.opt('rpe') && last.rpe != null ? ` · RPE ${fmt(last.rpe)}` : '');
   }
 
   const targetText = (ex) => {
