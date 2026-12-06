@@ -274,6 +274,7 @@
     if (p.verdict === 'subir') return `<b>${who}Listo para subir:</b> completaste ${plan}. Probá ${kg} y subí también un salto la segunda parte.`;
     if (p.verdict === 'estancado') return `<b>${who}Estancado:</b> ${p.sessions} sesiones sin sumar reps. ${done} No subas: repetí ${kg} y descansá más entre series.`;
     if (p.verdict === 'progresa') return '';
+    if (p.verdict === 'consolidar' && d.done >= d.total) return `<b>${who}Repetí ${kg}:</b> la última vez completaste ${plan}, ${p.why.includes('límite') ? 'pero al límite (RIR 0). Subí cuando lo completes con al menos 1 rep de reserva' : 'por primera vez. Si lo repetís sin ir al límite, subís'}.`;
     return `<b>${who}Repetí ${kg}</b> y buscá completar ${plan}. ${done}`;
   }
 
@@ -836,7 +837,7 @@
         </div>
         <p class="muted">Volumen: ${fmt(vol)} ${unit()}${S.sessionMinutes(s) != null ? ' · ' + S.sessionMinutes(s) + ' min' : ''}${s.bodyweight ? ' · peso corporal ' + fmt(s.bodyweight) + ' ' + unit() : ''}</p>
         ${exs}
-        ${s.skipped ? `<div class="hist-ex muted"><span class="warn-txt">Sin hacer (${s.skipped.length} de ${s.skipped.length + s.exercises.length}):</span> ${s.skipped.map(esc).join(', ')}</div>` : ''}
+        ${S.stillSkipped(s).length ? `<div class="hist-ex muted"><span class="warn-txt">Sin hacer (${S.stillSkipped(s).length} de ${s.skipped.length + s.exercises.length}):</span> ${S.stillSkipped(s).map(esc).join(', ')}</div>` : ''}
         ${sel ? '' : `<div class="row" style="margin-top:10px">
           <button data-act="edit-session">${s.finished ? 'Editar' : 'Continuar'}</button>
           <button data-act="del-session" class="danger">Borrar</button>
