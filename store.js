@@ -1190,6 +1190,7 @@
     const full = (x) => x.all.filter((st) => st.weight >= x.weight && st.reps >= a && st.drop && st.drop.reps >= b).length >= sets;
     const hard = (x) => (x.rir != null ? x.rir <= 0.5 : x.rpe != null && x.rpe >= 9.5);
     const easy = (x) => (x.rir != null ? x.rir >= 2 : x.rpe != null && x.rpe <= 8);
+    const spare = (x) => (x.rir != null ? x.rir >= 1 : x.rpe != null && x.rpe <= 9);   // al menos 1 rep de reserva
     const low = cur.all.filter((st) => st.weight === cur.weight && st.drop && st.drop.weight > 0).map((st) => st.drop.weight);
     const r = { verdict: 'reps', weight: cur.weight, range: [a, a], reps: cur.reps, sessions: 0, why: 'faltan reps para completar el plan',
                 effort: cur.rir != null || cur.rpe != null,
@@ -1198,7 +1199,7 @@
     if (cur.weight < prev.weight) return out('progresa', 'bajaste el peso');
     if (full(cur)) {
       if (cur.weight > prev.weight) return out('progresa', 'subiste el peso');
-      if (!hard(cur) && (easy(cur) || full(prev))) return out('subir', 'completaste todas las series');
+      if (!hard(cur) && (spare(cur) || full(prev))) return out('subir', 'completaste todas las series');
       return out('consolidar', hard(cur) ? 'completaste todo, pero al límite' : 'primera vez que completás todo');
     }
     if (cur.weight > prev.weight) return out('consolidar', 'subiste el peso y todavía no completás todas las reps');
@@ -1210,7 +1211,8 @@
   }
 
   /** Lo de una sesión de un ejercicio al peso de trabajo (el más alto con 2+ series hechas; si no, el más
-   *  alto). Solo la parte principal de cada serie. null si no hay series hechas con peso y reps. */
+   *  alto). Solo la parte principal de cada serie. null si no hay series hechas con peso y reps.
+   *  rir = el de la serie más dura (el mínimo), no el promedio: RIR 3, 0, 0 es "al límite". rirs = el de cada serie. */
   function workSets(ex) {
     const done = ex.sets.filter((st) => st.done && st.weight > 0 && st.reps > 0);
     if (!done.length) return null;
@@ -1220,11 +1222,14 @@
     const w = ws.find((x) => count.get(x) >= 2) ?? ws[0];
     const at = done.filter((st) => st.weight === w), rirs = at.filter((st) => st.rir != null).map((st) => st.rir);
     return { weight: w, reps: at.map((st) => st.reps), avg: at.reduce((a, st) => a + st.reps, 0) / at.length,
-             rir: rirs.length ? rirs.reduce((a, b) => a + b, 0) / rirs.length : null, rpe: ex.rpe ?? null };
+             rir: rirs.length ? Math.min(...rirs) : null, rirs: at.map((st) => st.rir ?? null), rpe: ex.rpe ?? null };
   }
 
   /** Doble progresión de un ejercicio: qué conviene hacer la próxima vez, según las últimas sesiones.
    *  Devuelve { verdict, weight, range, reps, sessions, why } o null (sin datos, tiempo o datos viejos).
+   *  Capacidad de una serie = reps + RIR (lo que daba); manda la serie más floja. Subir = todas las series en el
+   *  tope y capacidad ≥ tope + 1 (12 a RIR 1 = 13 a RIR 0 = listo). Sin RIR ni RPE: pasar la meta o completar el
+   *  tope dos veces seguidas. Por debajo del tope, `next` = reps a buscar dejando 1 de reserva (mínimo +1).
    *  verdict: 'subir' (tope del rango con reserva: subí un salto y volvé al piso) · 'consolidar' (tope al
    *  límite: repetí el peso) · 'reps' (mismo peso, buscá +1 rep) · 'progresa' (subiste peso o reps) ·
    *  'estancado' (varias sesiones iguales con esfuerzo alto: no subas peso) · 'retroceso' (bajan las reps con
@@ -1264,21 +1269,33 @@
     const [lo, hi] = range;
     const hard = (x) => (x.rir != null ? x.rir <= 0.5 : x.rpe != null && x.rpe >= 9.5);   // al límite
     const easy = (x) => (x.rir != null ? x.rir >= 2 : x.rpe != null && x.rpe <= 8);      // con reserva
+    // Capacidad: reps + RIR de cada serie (serie sin RIR: sus reps); sin RIR, RPE del ejercicio (RIR ≈ 10 − RPE).
+    const cap = (x) => (x.rir != null ? Math.min(...x.reps.map((r, j) => r + (x.rirs[j] ?? 0)))
+      : x.rpe != null ? Math.min(...x.reps) + Math.max(0, 10 - x.rpe) : null);
     // Con número fijo, "completar" es hacer todas las series del plan.
     const atTop = (x) => x.reps.every((r) => r >= hi) && (lo < hi || x.reps.length >= sets);
     const over = (x) => atTop(x) && x.reps.every((r) => r > hi);   // pasaste la meta en todas: esas reps de más son la reserva
-    const out = (verdict, why) => ({ verdict, weight: cur.weight, range, sets, reps: cur.reps, sessions: 0, why,
+    const ready = (x) => atTop(x) && (cap(x) != null ? cap(x) > hi : over(x));   // listo para subir con lo de una sola sesión
+    const minR = Math.min(...cur.reps), c = cap(cur);
+    const next = Math.min(hi, Math.max(minR + 1, c != null ? c - 1 : 0));   // reps a buscar con el mismo peso
+    const out = (verdict, why) => ({ verdict, weight: cur.weight, range, sets, reps: cur.reps, sessions: 0, why, next,
                                      effort: cur.rir != null || cur.rpe != null });   // false: sin RIR ni RPE anotados
-    if (prev && cur.weight > prev.weight && !over(cur)) {   // subir y quedar debajo del rango = el salto fue grande: repetir antes de seguir
-      return Math.min(...cur.reps) < lo ? out('consolidar', `subiste el peso y quedaste debajo de ${lo} reps`) : out('progresa', 'subiste el peso');
+    if (prev && cur.weight > prev.weight && !ready(cur)) {   // subir y quedar debajo del rango = el salto fue grande: repetir antes de seguir
+      return minR < lo ? out('consolidar', `subiste el peso y quedaste debajo de ${lo} reps`) : out('progresa', 'subiste el peso');
     }
     if (prev && cur.weight < prev.weight) return out('progresa', 'bajaste el peso');
     if (atTop(cur)) {
-      // Peso que da las reps de la meta con el mismo 1RM estimado (Epley), con tope +10%: cuánto subir si sobraron reps.
-      const fit = Math.min(cur.weight * 1.1, cur.weight * (1 + Math.min(...cur.reps) / 30) / (1 + hi / 30));
-      if (over(cur)) return Object.assign(out('subir', `pasaste la meta (${Math.min(...cur.reps)} reps, meta ${hi})`), { fit });
-      if (hard(cur)) return out('consolidar', lo < hi ? 'llegaste al tope del rango, pero al límite' : 'completaste todo, pero al límite');
-      if (easy(cur) || (prev && atTop(prev))) return out('subir', (lo < hi ? 'tope del rango' : 'completaste el plan') + (easy(cur) ? ' con reserva' : ' dos veces seguidas'));
+      // Peso que da las reps de la meta con el mismo 1RM estimado (Epley), con tope +10%: cuánto subir si sobró capacidad.
+      const fit = (k) => Math.min(cur.weight * 1.1, cur.weight * (1 + k / 30) / (1 + hi / 30));
+      const passed = `pasaste la meta (${minR} reps, meta ${hi})`;
+      const n = (k) => `${k} ${k === 1 ? 'rep' : 'reps'}`;
+      if (c != null) {
+        if (c > hi) return Object.assign(out('subir', minR > hi ? passed + (c > minR ? ` con ${n(c - minR)} de reserva` : '')
+          : `llegaste a ${hi} con ${n(c - hi)} de reserva`), { fit: fit(c) });
+        return out('consolidar', lo < hi ? 'llegaste al tope del rango, pero al límite (RIR 0)' : 'completaste todo, pero al límite (RIR 0)');
+      }
+      if (over(cur)) return Object.assign(out('subir', passed), { fit: fit(minR) });
+      if (prev && atTop(prev)) return out('subir', (lo < hi ? 'llegaste al tope del rango' : 'completaste el plan') + ' dos veces seguidas');
       return out('consolidar', lo < hi ? 'primera vez en el tope del rango' : 'primera vez que completás todo');
     }
     if (!prev) return null;   // una sola sesión con este plan, sin completarlo: todavía no se opina
