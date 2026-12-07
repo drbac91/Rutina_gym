@@ -1541,7 +1541,7 @@
 
   /* Opciones de visualización de ESTE dispositivo (no se sincronizan ni tocan los datos):
      esconder algo nunca borra lo guardado. Cada opción trae su valor de fábrica. */
-  const OPTION_DEFAULTS = { rir: true, rirPrev: true, rpe: false, e1rmHist: true, help: true, rest: false, warmup: true };
+  const OPTION_DEFAULTS = { rir: true, rirPrev: true, rpe: false, e1rmHist: true, help: true, rest: false, warmup: true, fotos: true };
   function opt(k) { const v = getPref('opt.' + k); return v === undefined ? !!OPTION_DEFAULTS[k] : !!v; }
   function setOpt(k, on) { if (k in OPTION_DEFAULTS) setPref('opt.' + k, !!on); }
   /* Contador de descanso: hora en que se marcó la última serie. Solo en este dispositivo (preferencias),

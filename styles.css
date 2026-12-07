@@ -284,6 +284,17 @@ body.kb #tabs { display: none; }
 .prev { color: var(--muted); font-size: .8438rem; margin: 6px 0 12px; font-variant-numeric: tabular-nums; }
 .prev b { color: var(--text); }
 .ex.done .warmup { display: none; }
+/* "Cómo se hace": enlace en la tarjeta y hoja con 2 fotos + pasos */
+.ex .link-btn.how-btn { display: inline-block; margin: 0; min-height: 36px; padding: 0; color: var(--accent); }
+.how .pr-n { margin: -4px -4px 14px; }
+.how-ph { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.how-ph figure { margin: 0; }
+.how-ph img { width: 100%; aspect-ratio: 850 / 567; object-fit: cover; display: block; border-radius: 12px; background: var(--muted); }
+.how-ph figcaption { font-size: .8125rem; color: var(--muted); text-align: center; margin-top: 4px; }
+.how-ph figure.off img { visibility: hidden; }
+.how-off { display: none; }
+.how:has(figure.off) .how-off { display: block; }
+.how-steps { margin: 8px 0 0; padding-left: 1.3em; display: grid; gap: 8px; line-height: 1.4; }
 
 .set, .set-head {
   display: grid;
