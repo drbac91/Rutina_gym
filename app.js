@@ -265,7 +265,8 @@
     // Si sobraron reps, el salto puede ser más de un escalón (p.fit, con tope); nunca menos de uno.
     if (p.verdict === 'subir') return { w: Math.max(p.weight + step, Math.floor((p.fit || 0) / step) * step), reps: lo };
     if (p.verdict === 'volver') return { w: Math.max(step, Math.floor((p.weight * p.back) / step) * step), reps: lo };
-    if (p.verdict === 'reps' || p.verdict === 'estancado') return { w: p.weight, reps: Math.min(hi, minR + 1) };
+    // Mismo peso: si sobró resto (reps + RIR), apuntá a eso dejando 1 de reserva; nunca menos de +1 ni más que el tope.
+    if (p.verdict === 'reps' || p.verdict === 'estancado') return { w: p.weight, reps: p.next ?? Math.min(hi, minR + 1) };
     if (p.verdict === 'consolidar' || p.verdict === 'retroceso') return { w: p.weight, reps: lo < hi ? Math.min(hi, Math.max(lo, minR)) : Math.min(hi, minR + 1) };
     return null;
   }
@@ -301,10 +302,10 @@
     const rir = p.effort ? '' : ' Anotá el RIR para un consejo más preciso.';
     const goalTop = lo < hi ? `llegues a ${hi}` : `completes ${p.sets}×${hi}`;
     const txt = p.drop ? dropText(p, g.w, who) : {
-      subir: `<b>${who}Listo para subir:</b> probá ${goal}. ${p.fit != null ? `La última vez ${esc(p.why)}: te sobraron reps.` : `${lo < hi ? `Llegaste al tope del rango (${lo}-${hi})` : `Completaste ${p.sets}×${hi}`} ${p.why.includes('reserva') ? 'con reps de reserva' : 'dos veces seguidas'}.`}`,
+      subir: `<b>${who}Listo para subir:</b> probá ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}.`,
       volver: `<b>${who}Volviendo de un parate:</b> hace ${p.days} días que no lo hacés. Arrancá con ${goal}, un poco menos que la última vez (${fmt(p.weight)} ${unit()}), y subí la próxima si sale cómodo.`,
       consolidar: `<b>${who}Repetí el peso:</b> ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}. Subí cuando ${goalTop} con al menos 1 rep de reserva.`,
-      reps: `<b>${who}Objetivo:</b> ${goal} (${lo < hi ? `rango ${lo}-${hi}` : `meta ${p.sets}×${hi}`}). Primero reps, después peso.`,
+      reps: `<b>${who}Objetivo:</b> ${goal} (${lo < hi ? `rango ${lo}-${hi}` : `meta ${p.sets}×${hi}`}). ${g.reps > Math.min(...p.reps) + 1 ? 'La última vez te sobraron reps (RIR): apuntá más alto. ' : ''}Primero reps, después peso.`,
       estancado: `<b>${who}Estancado:</b> ${p.sessions} sesiones con ${fmt(p.weight)} ${unit()} sin sumar reps. No subas el peso: buscá ${goal}, descansá más entre series o hacé una semana más liviana.${rir}`,
       retroceso: `<b>${who}Bajaron tus reps</b> dos sesiones seguidas, al límite: posible cansancio. Repetí ${goal} o hacé una semana más liviana.`,
     }[p.verdict];
@@ -1105,7 +1106,7 @@
       ? skips + list.map((x) => `<div class="hist-ex"><b>${esc(x.name)}:</b> ${line(x)}</div>`).join('')
       : '<p class="muted">Nada para revisar: venís sumando reps o peso, o todavía faltan datos (hacen falta 2 sesiones del ejercicio en las últimas 5 semanas).</p>';
     return `<div class="card"><h2>Estancamientos y próximos pasos</h2>${body}
-      <p class="muted">Primero reps, después peso: con el mismo peso buscás llegar a la meta de reps (si la rutina dice un número, la meta es completarlo en todas las series; en drop sets, las dos partes). Subís cuando llegás con reserva (RIR 2 o más, o RPE 8 o menos) o dos veces seguidas. Estancado = ${S.PROG_STALL_SESSIONS} sesiones iguales sin reserva. También te avisa en la tarjeta del ejercicio cuando entrenás.</p></div>`;
+      <p class="muted">Primero reps, después peso: con el mismo peso buscás llegar a la meta de reps (si la rutina dice un número, la meta es completarlo en todas las series; en drop sets, las dos partes). Subís cuando llegás con al menos 1 rep de reserva en la serie más dura (por ejemplo 12 a RIR 1, o 11 a RIR 0 si la meta es 10); sin RIR ni RPE, cuando pasás la meta o llegás dos veces seguidas. Si te sobran reps, el próximo objetivo apunta más alto. Estancado = ${S.PROG_STALL_SESSIONS} sesiones iguales sin reserva. También te avisa en la tarjeta del ejercicio cuando entrenás.</p></div>`;
   }
 
   /** Peso corporal: se carga acá y cada valor rige como referencia hasta el siguiente. */
