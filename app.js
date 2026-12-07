@@ -260,8 +260,11 @@
   /** Objetivo de hoy según la doble progresión: { w, reps } o null. */
   function progGoal(ex, p) {
     const [lo, hi] = p.range, minR = Math.min(...p.reps);
-    if (p.drop) return { w: p.weight + (p.verdict !== 'subir' ? 0 : loadMode(ex) === 'bricks' ? S.BRICK_KG : unit() === 'lb' ? 5 : 2.5), reps: lo };
-    if (p.verdict === 'subir') return { w: p.weight + (loadMode(ex) === 'bricks' ? S.BRICK_KG : unit() === 'lb' ? 5 : 2.5), reps: lo };
+    const step = loadMode(ex) === 'bricks' ? S.BRICK_KG : unit() === 'lb' ? 5 : 2.5;
+    if (p.drop) return { w: p.weight + (p.verdict !== 'subir' ? 0 : step), reps: lo };
+    // Si sobraron reps, el salto puede ser más de un escalón (p.fit, con tope); nunca menos de uno.
+    if (p.verdict === 'subir') return { w: Math.max(p.weight + step, Math.floor((p.fit || 0) / step) * step), reps: lo };
+    if (p.verdict === 'volver') return { w: Math.max(step, Math.floor((p.weight * p.back) / step) * step), reps: lo };
     if (p.verdict === 'reps' || p.verdict === 'estancado') return { w: p.weight, reps: Math.min(hi, minR + 1) };
     if (p.verdict === 'consolidar' || p.verdict === 'retroceso') return { w: p.weight, reps: lo < hi ? Math.min(hi, Math.max(lo, minR)) : Math.min(hi, minR + 1) };
     return null;
@@ -298,7 +301,8 @@
     const rir = p.effort ? '' : ' Anotá el RIR para un consejo más preciso.';
     const goalTop = lo < hi ? `llegues a ${hi}` : `completes ${p.sets}×${hi}`;
     const txt = p.drop ? dropText(p, g.w, who) : {
-      subir: `<b>${who}Listo para subir:</b> probá ${goal}. ${lo < hi ? `Llegaste al tope del rango (${lo}-${hi})` : `Completaste ${p.sets}×${hi}`} ${p.why.includes('reserva') ? 'con reps de reserva' : 'dos veces seguidas'}.`,
+      subir: `<b>${who}Listo para subir:</b> probá ${goal}. ${p.fit != null ? `La última vez ${esc(p.why)}: te sobraron reps.` : `${lo < hi ? `Llegaste al tope del rango (${lo}-${hi})` : `Completaste ${p.sets}×${hi}`} ${p.why.includes('reserva') ? 'con reps de reserva' : 'dos veces seguidas'}.`}`,
+      volver: `<b>${who}Volviendo de un parate:</b> hace ${p.days} días que no lo hacés. Arrancá con ${goal}, un poco menos que la última vez (${fmt(p.weight)} ${unit()}), y subí la próxima si sale cómodo.`,
       consolidar: `<b>${who}Repetí el peso:</b> ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}. Subí cuando ${goalTop} con al menos 1 rep de reserva.`,
       reps: `<b>${who}Objetivo:</b> ${goal} (${lo < hi ? `rango ${lo}-${hi}` : `meta ${p.sets}×${hi}`}). Primero reps, después peso.`,
       estancado: `<b>${who}Estancado:</b> ${p.sessions} sesiones con ${fmt(p.weight)} ${unit()} sin sumar reps. No subas el peso: buscá ${goal}, descansá más entre series o hacé una semana más liviana.${rir}`,
@@ -330,7 +334,7 @@
     const mode = loadMode(ex);
     if (mode === 'bar' && ex.bar == null) return '';   // sin barra elegida no se puede armar
     const p = S.progressionOf(S.exKey(ex.name), !!ex.drop), g = p && progGoal(ex, p);
-    const work = Math.max(g ? g.w : 0, ...ex.sets.map((st) => st.weight || 0));
+    const work = g && p.verdict === 'volver' ? g.w : Math.max(g ? g.w : 0, ...ex.sets.map((st) => st.weight || 0));
     const ramp = S.warmupRamp(work, mode, ex.bar, unit() === 'lb' ? 5 : 2.5);
     if (!ramp.length) return '';
     const load = ({ w }) => mode === 'bar' ? (w === ex.bar ? 'barra sola' : `${fmt((w - ex.bar) / 2)} por lado`)
