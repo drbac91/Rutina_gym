@@ -1705,10 +1705,11 @@
     return `
       <div class="card stack">
         <h2>Copias automáticas</h2>
-        <p class="muted">La app guarda lo que tenías antes de reemplazar tus datos. Recuperar una copia reemplaza lo de ahora, que a su vez queda como copia.</p>
+        <p class="muted">La app guarda lo que tenías antes de reemplazar tus datos. Recuperar una copia reemplaza lo de ahora, que a su vez queda como copia. «Solo RIR y RPE» completa los que falten en tus sesiones de ahora y no cambia nada más.</p>
         ${list.map((b) => `
           <button class="block" data-act="restore-backup" data-at="${b.at}">Recuperar ${esc(copyName(b.at))}
-            <small class="muted btn-sub">${b.sessions} sesión(es) · ${b.days} día(s) de rutina${BACKUP_WHY[b.reason] ? ' · ' + BACKUP_WHY[b.reason] : ''}</small></button>`).join('')}
+            <small class="muted btn-sub">${b.sessions} sesión(es) · ${b.days} día(s) de rutina${BACKUP_WHY[b.reason] ? ' · ' + BACKUP_WHY[b.reason] : ''}</small></button>
+          <button class="block quiet" data-act="restore-effort" data-at="${b.at}">Solo RIR y RPE de la ${esc(copyName(b.at))}</button>`).join('')}
       </div>`;
   }
 
@@ -2337,6 +2338,15 @@ Si entendiste, pedime la rutina.`;
         if (b && confirm(`¿Recuperar la ${copyName(at)}?\n\nTiene ${b.sessions} sesión(es) y ${b.days} día(s) de rutina.\nLo que tenés ahora (${now} sesión(es)) queda guardado como copia.`)) {
           if (S.restoreBackup(at)) { toast('Copia recuperada ✓'); go('history'); } else alert('No se pudo recuperar esa copia.');
         }
+        break;
+      }
+      case 'restore-effort': {
+        const at = Number(btn.dataset.at);
+        if (!confirm(`¿Completar RIR y RPE desde la ${copyName(at)}?\n\nSolo se completan los que faltan, en las series con el mismo peso y reps. No se borra ni se cambia nada más.`)) break;
+        const r = S.recoverEffort(at);
+        if (!r) alert('No se pudo leer esa copia.');
+        else toast(r.values ? `Listo: ${r.values} valor(es) de RIR/RPE en ${r.sessions} sesión(es) ✓` : 'Esa copia no tiene RIR ni RPE que falten ahora');
+        render();
         break;
       }
       case 'import-routine-file': document.getElementById('file-routine').click(); break;

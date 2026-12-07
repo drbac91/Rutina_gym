@@ -474,6 +474,49 @@
     return true;
   }
 
+  /** Completa RIR (por serie) y RPE (por ejercicio) que falten en `dst` tomándolos de `src`, otra versión de
+   *  la MISMA sesión (una copia automática o la de la nube). Solo donde coinciden el ejercicio (mismo nombre,
+   *  en orden) y la serie (misma posición, peso y reps). Nunca pisa un valor que ya está. No guarda.
+   *  Devuelve cuántos valores completó. */
+  function fillEffort(dst, src) {
+    if (!dst || !Array.isArray(dst.exercises) || !src || !Array.isArray(src.exercises)) return 0;
+    const from = normSession(src);
+    const used = new Set();
+    const same = (a, b) => (a == null ? null : Number(a)) === (b == null ? null : Number(b));
+    let n = 0;
+    dst.exercises.forEach((ex) => {
+      const j = from.exercises.findIndex((x, k) => !used.has(k) && exKey(x.name) === exKey(ex.name));
+      if (j < 0) return;
+      used.add(j);
+      const sx = from.exercises[j];
+      if (ex.rpe == null && sx.rpe != null) { ex.rpe = sx.rpe; n++; }
+      (ex.sets || []).forEach((st, i) => {
+        const ss = sx.sets[i];
+        if (!st || !ss || st.rir != null || ss.rir == null) return;
+        if (!same(st.weight, ss.weight) || !same(st.reps, ss.reps)) return;
+        st.rir = ss.rir; n++;
+      });
+    });
+    return n;
+  }
+
+  /** Recupera SOLO RIR y RPE de una copia automática: los completa en las sesiones de ahora que los perdieron.
+   *  No agrega, borra ni cambia nada más (las sesiones nuevas quedan igual) y no hace una copia nueva, para no
+   *  descartar la más vieja. Devuelve { values, sessions } o null si la copia no se puede usar. */
+  function recoverEffort(at) {
+    const list = readBackups(), i = list.findIndex((x) => x.at === at);
+    const b = list[i];
+    if (!b || !listBackups()[i].mine || !Array.isArray(b.state.sessions)) return null;
+    let values = 0, sessions = 0;
+    b.state.sessions.forEach((old) => {
+      const cur = old && find(state.sessions, old.id);
+      const k = cur ? fillEffort(cur, old) : 0;
+      if (k) { values += k; sessions++; }
+    });
+    if (values) commit();                      // se sube a la nube como un cambio normal
+    return { values, sessions };
+  }
+
   /** Carga la rutina de ejemplo (la de quien instala la app por primera vez): primero ejemplo.json
    *  por fetch; si no se puede (por ej. al abrir index.html con file://), su copia en seed.js.
    *  rutina.json ya no se carga sola: queda en la nube de cada uno. */
@@ -1787,7 +1830,7 @@
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,
-    backup, listBackups, restoreBackup, setRoutine, upsertSession, removeSession, resetToSeed,
+    backup, listBackups, restoreBackup, recoverEffort, fillEffort, setRoutine, upsertSession, removeSession, resetToSeed,
     swapExercise, parseRoutineImport, replaceRoutine, savedRoutines, useSavedRoutine, deleteSavedRoutine,
     /** Forma normalizada (para que cloud.js compare CONTENIDO, sin importar orden ni campos vacíos). */
     canonSession: (x) => { const { updatedAt, ...rest } = normSession(x); return rest; },

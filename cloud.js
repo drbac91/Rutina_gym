@@ -352,14 +352,25 @@
         if (sessionHash(Object.assign({}, data, { id })) === sessionHash(local)) {
           pushed[k] = sessionHash(local); transitional.delete(k); return false;
         }
-        if (!transitional.has(k)) return false;          // edición local real: gana lo local
+        // Sin registro de haberla subido desde acá (dispositivo que no sincronizaba hace mucho, o datos
+        // locales viejos): NO es una edición local; gana la más nueva, como en la transición.
+        const unknown = pushed[k] === undefined;
+        if (!transitional.has(k) && !unknown) {          // edición local real: gana lo local
+          if (S.fillEffort(local, data)) S.commit();     // ...sin perder RIR/RPE que solo tiene la nube
+          return false;
+        }
         transitional.delete(k);
-        if (!remoteNewer) return false;                  // la local es la más nueva: se sube
-        backupConflict('session', local);                // transición: gana la nube, copia local de respaldo
+        if (!remoteNewer) {                              // la local es la más nueva: se sube
+          if (S.fillEffort(local, data)) S.commit();
+          return false;
+        }
+        backupConflict('session', local);                // gana la nube, copia local de respaldo
       } else if (!remoteNewer) return false;
     }
     const s = S.upsertSession(Object.assign({}, data, { id }));
     pushed[k] = sessionHash(s);
+    // Una versión sin RIR/RPE nunca borra los que había acá: se completan y se vuelve a subir la unión.
+    if (local && S.fillEffort(s, local)) S.commit();
     return true;
   }
 
