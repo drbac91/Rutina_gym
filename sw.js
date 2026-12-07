@@ -3,10 +3,13 @@
    (stale-while-revalidate). Para forzar que todos reciban una versión nueva,
    subí el número de CACHE.
 
-   IMPORTANTE: solo toca los archivos de la app y los scripts de las librerías
-   (Chart.js y Firebase). El tráfico de datos y de login de Firebase pasa
+   IMPORTANTE: solo toca los archivos de la app, los scripts de las librerías
+   (Chart.js y Firebase) y las fotos de "Cómo se hace" (free-exercise-db fijada). El tráfico de datos y de login de Firebase pasa
    directo, sin caché: si no, se rompería la sincronización. */
-const CACHE = 'gym-v77';
+const CACHE = 'gym-v78';
+// Fotos de "Cómo se hace": versión fija, no cambian nunca. Caché aparte para que no se borre al subir CACHE.
+const FOTOS_CACHE = 'gym-fotos';
+const FOTOS = 'https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@1932bd844ae839ec2d9bcdc95be43f49636ee0d4/exercises/';
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const LIBS = [
   'https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js',
@@ -15,7 +18,7 @@ const LIBS = [
   FB + 'firebase-firestore-compat.js',
 ];
 const FILES = [
-  './', 'index.html', 'styles.css', 'muscles.js', 'store.js', 'cloud.js', 'app.js', 'seed.js',
+  './', 'index.html', 'styles.css', 'muscles.js', 'fotos.js', 'store.js', 'cloud.js', 'app.js', 'seed.js',
   'firebase-config.js', 'rutina.json', 'ejemplo.json', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
 ];
 
@@ -36,7 +39,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== FOTOS_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -45,6 +48,13 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = e.request.url;
   const own = new URL(url).origin === self.location.origin;
+  if (url.startsWith(FOTOS)) {                           // foto ya vista: desde la caché; si no, de la red y se guarda
+    e.respondWith(caches.open(FOTOS_CACHE).then((c) => c.match(url).then((hit) => hit || fetch(url).then((res) => {
+      if (res.ok) c.put(url, res.clone());
+      return res;
+    }))));
+    return;
+  }
   if (!own && !LIBS.includes(url)) return;               // Firebase (datos y login) y todo lo demás: directo a la red
 
   e.respondWith(

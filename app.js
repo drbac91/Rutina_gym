@@ -342,11 +342,28 @@
     return `<p class="prev warmup"><b>Calentamiento:</b> ${ramp.map((r) => `${load(r)} ×${r.reps}`).join(' · ')}</p>`;
   }
 
+  /** Foto y pasos del ejercicio, solo si está en la tabla revisada (fotos.js). */
+  const howOf = (name) => (S.opt('fotos') && window.Fotos ? window.Fotos.of(S.exKey(name)) : null);
+  function howBtn(name, withName) {
+    return howOf(name) ? `<button class="link-btn how-btn" data-act="how" data-name="${esc(name)}">Cómo se hace${withName ? ': ' + esc(name) : ''}</button>` : '';
+  }
+  /** Hoja con las 2 fotos (inicio y final) y los pasos. Las fotos se piden recién al abrirla. */
+  function showHow(name) {
+    const h = howOf(name);
+    if (!h) return;
+    const img = (src, alt) => `<figure><img src="${src}" alt="${alt}" loading="lazy" onerror="this.closest('figure').classList.add('off')"><figcaption>${alt}</figcaption></figure>`;
+    choose(name, `<ol class="how-steps">${h.pasos.map((p) => `<li>${esc(p)}</li>`).join('')}</ol>
+      <p class="muted how-off">Sin conexión: las fotos se ven cuando haya internet (y después quedan guardadas).</p>`,
+      [{ label: 'Cerrar', value: null }],
+      { cls: 'how', hero: `<div class="how-ph">${img(h.fotos[0], 'Inicio')}${img(h.fotos[1], 'Final')}</div>` });
+  }
+
   /** Tarjeta de un ejercicio normal. */
   function exerciseCard(s, ex, i) {
     return `
       <section class="card ex ${ex.done ? 'done' : ''}" data-ex="${i}">
         <div class="ex-head"><h3>${esc(ex.name)}${ex.drop ? helpBtn('drop') : ''}</h3><span class="target">${targetText(ex)}</span></div>
+        ${howBtn(ex.name)}
         ${swapNote(ex)}${exerciseNote(s, i)}
         <p class="prev">${prevText(s, ex)}</p>
         ${stallNote(s, i)}${skipNote(s, ex)}
@@ -414,6 +431,7 @@
       <section class="card ex superset ${allDone ? 'done' : ''}" data-ex="${idxs[0]}" data-group="${idxs.join(',')}">
         <div class="ex-head"><h3>Superserie${helpBtn('superset')}</h3><span class="target">${exs.map(targetText).join(' + ')}</span></div>
         ${helpBox('superset', 'Hacé una serie de cada ejercicio, uno tras otro, y recién ahí descansá. El ✓ marca la vuelta completa.')}
+        ${exs.map((e) => howBtn(e.name, true)).join('')}
         ${notes}
         ${prevs}
         ${idxs.map((i) => stallNote(s, i, true)).join('')}
@@ -1616,6 +1634,7 @@
         ${row('rirPrev', 'RIR de la vez anterior', 'Junto a "Última vez", muestra el RIR que anotaste. Solo se ve si el RIR está prendido.')}
         ${row('rest', 'Contador de descanso', 'En la barra de la sesión, cuánto hace que marcaste la última serie. No suena: se mira.')}
         ${row('rpe', 'RPE por ejercicio', 'Un casillero por ejercicio para anotar qué tan duro fue (1 a 10). También se ve en el Historial.')}
+        ${row('fotos', 'Fotos de los ejercicios', 'Un enlace "Cómo se hace" con 2 fotos y los pasos. Las fotos se bajan solo al abrirlo.')}
         ${row('warmup', 'Calentamiento sugerido', 'Antes de las series, una rampa de pesos livianos hacia el peso de hoy. Solo se muestra: no se guarda ni cuenta.')}
         ${row('e1rmHist', '1RM estimado en el Historial', 'Una cifra chica por ejercicio: el 1RM de tu mejor serie de hasta 10 repeticiones.')}
         ${row('help', 'Ayudas y explicaciones', 'Los cuadros de ayuda y el botón ⓘ. Los avisos importantes se ven siempre.')}
@@ -2002,6 +2021,7 @@
         c.s.date = S.todayStr(); c.s.created = Date.now(); S.commit();   // hoy también es el nuevo inicio: la duración cuenta desde ahora
         render(); toast('Sesión pasada a hoy');
         break;
+      case 'how': showHow(btn.dataset.name); break;
       case 'toggle-drop':
         c.ex.drop = !c.ex.drop;
         c.ex.sets.forEach((st) => {
