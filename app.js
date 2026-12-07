@@ -489,7 +489,8 @@
     const anyDone = s.exercises.some((ex) => ex.sets.some((st) => st.done));
     // Se tocó un día por error: mientras no haya nada marcado se puede volver a elegir, sin preguntar.
     const back = !editing && !anyDone ? '<button class="link-btn back-day" data-act="change-day">← Elegir otro día</button>' : '';
-    // Quedó abierta desde otro día (se cerró la app a mitad de sesión).
+    // Quedó abierta desde otro día (se cerró la app a mitad de sesión). Mientras se ve, no se ofrece
+    // "Es un complemento": primero se decide qué hacer con la sesión vieja (una decisión a la vez).
     const stale = !editing && s.date < S.todayStr() ? `
       <div class="note revisar">Esta sesión empezó el <b>${esc(fmtDate(s.date))}</b> y no la terminaste.
         <div class="row" style="margin-top:8px">
@@ -505,7 +506,7 @@
         <label for="s-date">Fecha</label>
         <input type="date" id="s-date" data-f="date" value="${esc(s.date)}">
       </div>
-      ${s.extra || (!s.finished && S.pendingFor(s)) ? `<label class="opt"><span><b>Es un complemento</b><small>Ejercicios que quedaron sin hacer en este ciclo. No cuenta como un día más.</small></span>
+      ${s.extra || (!s.finished && !stale && S.pendingFor(s)) ? `<label class="opt"><span><b>Es un complemento</b><small>Ejercicios que quedaron sin hacer en este ciclo. No cuenta como un día más.</small></span>
         <input type="checkbox" data-f="extra"${s.extra ? ' checked' : ''}></label>` : ''}
       <div class="sess-bar" id="sess-bar">${sessBarHtml(s)}</div>
       ${helpBox('session', 'Marcá con ✓ cada serie que terminás. Al final te pregunto qué hacer con las que queden sin ✓.' + (S.opt('rir') ? ' <b>RIR</b> (opcional) = cuántas repeticiones más podrías haber hecho.' : ''))}
