@@ -10,9 +10,30 @@
   const stem = (w) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
   const words = (s) => (strip(s).match(/[a-z0-9]+/g) || []).map(stem);
 
+  // Agregados a mano (los datos de arriba son generados): nombres de gimnasio que no se reconocían o daban otro ejercicio.
+  const PH_EXTRA = {
+    'peck deck': 'butterfly', 'apertura en polea': 'cable crossover', 'apertura con polea': 'cable crossover',
+    'apertura inclinada': 'incline dumbbell flyes', 'cable fly': 'cable crossover', 'cable flye': 'cable crossover',
+    'pullover en polea': 'straight arm pulldown', 'pullover con polea': 'straight arm pulldown', 'pull over': 'pullover',
+    'pullover con mancuerna': 'straight arm dumbbell pullover',
+    'fondo en paralela': 'parallel bar dip', 'fondo': 'parallel bar dip', 'fondo en banco': 'bench dips',
+    'pajaro': 'reverse flyes', 'vuelo posteriore': 'reverse flyes', 'vuelo posterior': 'reverse flyes',
+    'curl arana': 'spider curl', 'tricep polea': 'triceps pushdown', 'tricep en polea alta': 'triceps pushdown',
+    'tricep con soga': 'triceps pushdown rope', 'tricep con cuerda': 'triceps pushdown rope',
+    'por encima de la cabeza': 'overhead', 'sentadilla bulgara': 'split squat with dumbbells',
+    'bulgarian split squat': 'split squat with dumbbells', 'bench press': 'barbell bench press medium grip',
+    'plancha lateral': 'side bridge', 'landmine press': 'single arm linear jammer',
+    'rotacion externa': 'external rotation', 'rotacion interna': 'internal rotation with band',
+    'dominada asistida': 'band assisted pull up', 'remo invertido': 'inverted row', 'remo gironda': 'seated cable rows',
+    'una mano': 'one arm', 'un brazo': 'one arm', 'aduccion': 'thigh adductor', 'abduccion': 'thigh abductor',
+    'elevacion de cadera': 'barbell hip thrust', 'isquio': 'lying leg curls', 'femoral': 'lying leg curls',
+  };
+  const STOP_EXTRA = ['libre', 'neutro', 'neutra', 'prono', 'supino', 'ancho', 'abierto', 'plano', 'plana', 'alta', 'alto',
+    'baja', 'bajo', 'variante', 'opcional', 'pesado', 'liviano', 'controlado', 'lento', 'excentrico', 'pausado', 'serie', 'superserie', 'biserie'];
+
   const norm = (o) => { const r = {}; Object.keys(o).forEach((k) => { r[words(k).join(' ')] = o[k]; }); return r; };
-  const PH = norm(D.ph), W = norm(D.w);
-  const STOP = new Set(D.stop.map((x) => words(x).join(' ')));
+  const PH = norm(Object.assign({}, D.ph, PH_EXTRA)), W = norm(D.w);
+  const STOP = new Set([...D.stop, ...STOP_EXTRA].map((x) => words(x).join(' ')));
   const QUAL = new Set(D.qual);
   const PHS = Object.keys(PH).sort((a, b) => b.length - a.length);
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -26,7 +47,7 @@
       if (PH_RE[i].test(k)) { out.push(...words(PH[p])); k = k.replace(PH_RE[i], ' '); }
     });
     k.split(/\s+/).filter(Boolean).forEach((t) => {
-      if (STOP.has(t)) return;
+      if (STOP.has(t) || (/^[a-z]?\d+([a-z]\d*)?$/.test(t) && !Object.prototype.hasOwnProperty.call(W, t))) return;   // "A1", "3x12", "45"…
       if (Object.prototype.hasOwnProperty.call(W, t)) out.push(...words(W[t])); else out.push(t);
     });
     return out;
