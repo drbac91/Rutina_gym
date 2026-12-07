@@ -283,6 +283,7 @@ body.kb #tabs { display: none; }
 .note.revisar, .ex .note.revisar, .revisar-box { background: var(--warn-bg); opacity: 1; padding: 12px; border-radius: var(--radius-sm); }
 .prev { color: var(--muted); font-size: .8438rem; margin: 6px 0 12px; font-variant-numeric: tabular-nums; }
 .prev b { color: var(--text); }
+.ex.done .warmup { display: none; }
 
 .set, .set-head {
   display: grid;
