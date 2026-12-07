@@ -1382,6 +1382,7 @@
       ${nameList()}
       ${pending ? `<div class="note revisar"><b>${pending} nota(s) para revisar.</b> Buscá las marcadas en amarillo.</div>` : ''}
       ${backBanner()}
+      ${missingBanner()}
       ${days.map((d, di) => dayCard(d, di, days.length)).join('')}
       <button class="block primary" data-act="add-day">+ Agregar día</button>`;
   }
@@ -1395,6 +1396,18 @@
       <div class="chips" style="margin-top:8px">${found.map((f) =>
         `<button class="chip" data-act="go-ex" data-day="${esc(f.d.id)}" data-id="${esc(f.x.id)}">${esc(f.d.name)} · ${esc(f.x.name)}</button>`).join('')}</div>
       ${fix ? `<button class="block" style="margin-top:8px" data-act="muscle-back-all">Usar la sugerencia en ${fix}</button>` : ''}</div>`;
+  }
+
+  /** Aviso de arriba: ejercicios sin músculos. Los que el nombre reconoce se completan con un toque; el resto, a mano. */
+  function missingBanner() {
+    const found = S.missingMuscles();
+    if (!found.length) return '';
+    const fix = found.filter((f) => f.sug).length, rest = found.filter((f) => !f.sug);
+    return `<div class="note revisar"><b>${found.length} ejercicio(s) sin músculos.</b> Sin músculos no cuentan en Progreso → Músculos.
+      ${fix ? `<button class="block" style="margin-top:8px" data-act="muscle-fill-all">Completar ${fix} automáticamente</button>` : ''}
+      ${rest.length ? `<p class="muted" style="margin-top:8px">${fix ? 'Estos no los reconozco por el nombre' : 'No los reconozco por el nombre'}: elegilos a mano.</p>
+      <div class="chips">${rest.map((f) =>
+        `<button class="chip" data-act="go-ex" data-day="${esc(f.day.id)}" data-id="${esc(f.ex.id)}">${esc(f.day.name)} · ${esc(f.ex.name)}</button>`).join('')}</div>` : ''}</div>`;
   }
 
   /** Nombres que ya existen (historial y rutina), para que al escribir un ejercicio se sugiera el mismo nombre. */
@@ -2205,6 +2218,13 @@ Si entendiste, pedime la rutina.`;
         S.backup('músculos');
         todo.forEach((x) => { x.muscles = S.backReplacement(x); });
         S.commit(); toast(`Listo: ${todo.length} ejercicio(s) actualizados ✓`); render();
+        break;
+      }
+      case 'muscle-fill-all': {                      // completa los que no tienen músculos; no toca los cargados
+        S.backup('músculos');
+        const n = S.fillMuscles(S.state.routine.days);
+        if (n) S.commit();
+        toast(n ? `Listo: ${n} ejercicio(s) con músculos ✓ — revisalos si querés` : 'No había nada para completar'); render();
         break;
       }
       case 'set-load': {

@@ -127,12 +127,46 @@
   /** Músculos de un ejercicio: { primary:[], secondary:[] } o null si no tiene.
    *  Solo nombres de la lista MUSCLES (o los viejos de LEGACY_MUSCLES); un músculo no puede ser principal y secundario a la vez. */
   function normMuscles(m) {
+    if (typeof m === 'string' || Array.isArray(m)) m = { primary: m };   // "Pecho, Tríceps" o ["Pecho"]: todo principal
     if (!m || typeof m !== 'object') return null;
-    const pick = (arr) => (Array.isArray(arr) ? arr : [])
-      .map((x) => String(x).normalize('NFC')).filter((x, i, a) => (MUSCLES.includes(x) || LEGACY_MUSCLES.includes(x)) && a.indexOf(x) === i);
+    const list = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[,;\/]| y /) : []);
+    const pick = (arr) => list(arr)
+      .map(canonMuscle).filter((x, i, a) => x && a.indexOf(x) === i);
     const primary = pick(m.primary);
     const secondary = pick(m.secondary).filter((x) => !primary.includes(x));
     return primary.length || secondary.length ? { primary, secondary } : null;
+  }
+
+  /** Nombre de músculo tal como lo escribe una persona o una IA ("biceps", "Deltoides", "Gemelos", "lats") → el de la lista.
+   *  '' si no se reconoce. "Espalda" sola sigue siendo la vieja (se revisa con su aviso). */
+  const plainKey = (x) => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const MUSCLE_SYNONYMS = {
+    'Pecho': ['pecho', 'pectoral', 'pectorales', 'pectoral mayor', 'chest', 'pecs'],
+    'Dorsales': ['dorsales', 'dorsal', 'dorsal ancho', 'dorsales anchos', 'lats', 'lat', 'latissimus'],
+    'Espalda media': ['espalda media', 'espalda alta', 'romboides', 'middle back', 'upper back'],
+    'Trapecios': ['trapecios', 'trapecio', 'traps', 'trapezius'],
+    'Lumbar': ['lumbar', 'lumbares', 'espalda baja', 'zona lumbar', 'erectores', 'erectores espinales', 'lower back'],
+    'Hombros': ['hombros', 'hombro', 'deltoides', 'deltoide', 'deltoides anterior', 'deltoides lateral', 'deltoides medio',
+      'deltoides posterior', 'deltoide posterior', 'deltoide anterior', 'deltoide lateral', 'shoulders', 'delts'],
+    'Bíceps': ['biceps', 'bicep', 'braquial', 'braquial anterior'],
+    'Tríceps': ['triceps', 'tricep'],
+    'Antebrazos': ['antebrazos', 'antebrazo', 'forearms', 'braquiorradial', 'agarre'],
+    'Core': ['core', 'abdominales', 'abdominal', 'abdomen', 'abs', 'oblicuos', 'oblicuo', 'recto abdominal', 'abdominals'],
+    'Cuádriceps': ['cuadriceps', 'cuadricep', 'cuads', 'quads', 'quadriceps'],
+    'Isquiotibiales': ['isquiotibiales', 'isquiotibial', 'isquios', 'femorales', 'femoral', 'hamstrings'],
+    'Glúteos': ['gluteos', 'gluteo', 'gluteo mayor', 'gluteo medio', 'glutes'],
+    'Aductores': ['aductores', 'aductor', 'adductors'],
+    'Abductores': ['abductores', 'abductor', 'abductors'],
+    'Pantorrillas': ['pantorrillas', 'pantorrilla', 'gemelos', 'gemelo', 'soleo', 'calves', 'calf'],
+    'Cuello': ['cuello', 'neck'],
+    'Espalda': ['espalda', 'back'],
+  };
+  const MUSCLE_BY_KEY = new Map();
+  Object.keys(MUSCLE_SYNONYMS).forEach((m) => MUSCLE_SYNONYMS[m].forEach((k) => MUSCLE_BY_KEY.set(k, m)));
+  function canonMuscle(x) {
+    const s = String(x == null ? '' : x).normalize('NFC').trim();
+    if (MUSCLES.includes(s) || LEGACY_MUSCLES.includes(s)) return s;
+    return MUSCLE_BY_KEY.get(plainKey(s)) || '';
   }
 
   /** Agrega un campo opcional SOLO si tiene valor (así los datos viejos y su huella
@@ -1630,8 +1664,25 @@
       used.add(same.id);
       return Object.assign({}, d, { id: same.id });
     });
-    return normalize({ routine: { days: withIds } }).routine;
+    const routine = normalize({ routine: { days: withIds } }).routine;
+    fillMuscles(routine.days);                 // los que no traen músculos (o traen nombres que no se reconocen)
+    return routine;
   }
+
+  /** Completa los músculos de los ejercicios que no tienen ninguno, con la sugerencia por nombre (muscles.js).
+   *  No toca los que ya tienen. Devuelve cuántos completó. No guarda: quien llama hace commit(). */
+  function fillMuscles(days) {
+    let n = 0;
+    (days || []).forEach((d) => d.exercises.forEach((e) => {
+      if (e.muscles) return;
+      const sug = suggestMuscles(e.name);
+      if (sug) { e.muscles = { primary: sug.primary, secondary: sug.secondary }; n++; }
+    }));
+    return n;
+  }
+  /** Ejercicios de la rutina actual sin músculos: [{ day, ex, sug }] (sug = sugerencia o null). */
+  const missingMuscles = () => state.routine.days.flatMap((d) => d.exercises.filter((e) => !e.muscles)
+    .map((e) => ({ day: d, ex: e, sug: suggestMuscles(e.name) })));
 
   /** Reemplaza solo la rutina. La anterior queda en "Mis rutinas" (y en una copia automática). */
   function replaceRoutine(routine) {
@@ -1724,7 +1775,7 @@
     claimTab, isActive: () => active,
     sessions: sortedSessions,
     find,
-    suggestMuscles, backReplacement, hasLegacyMuscle,
+    suggestMuscles, backReplacement, hasLegacyMuscle, fillMuscles, missingMuscles,
     addDay, deleteDay, reinsertDay, moveDay,
     addExercise, deleteExercise, reinsertExercise, moveExercise, moveExerciseTo, moveExerciseToDay,
     exKey, joinExercises, splitExercise, aliasesOf, normAliases,
