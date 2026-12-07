@@ -1,12 +1,12 @@
 /* sw.js — Service worker simple para uso offline.
-   Estrategia: responde desde caché y actualiza en segundo plano
-   (stale-while-revalidate). Para forzar que todos reciban una versión nueva,
+   Estrategia: archivos propios, primero la red (3 s) y si no, la caché; librerías,
+   desde la caché y se actualizan en segundo plano. Para forzar que todos reciban una versión nueva,
    subí el número de CACHE.
 
    IMPORTANTE: solo toca los archivos de la app, los scripts de las librerías
    (Chart.js y Firebase) y las fotos de "Cómo se hace" (free-exercise-db fijada). El tráfico de datos y de login de Firebase pasa
    directo, sin caché: si no, se rompería la sincronización. */
-const CACHE = 'gym-v78';
+const CACHE = 'gym-v79';
 // Fotos de "Cómo se hace": versión fija, no cambian nunca. Caché aparte para que no se borre al subir CACHE.
 const FOTOS_CACHE = 'gym-fotos';
 const FOTOS = 'https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@1932bd844ae839ec2d9bcdc95be43f49636ee0d4/exercises/';
@@ -56,6 +56,28 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (!own && !LIBS.includes(url)) return;               // Firebase (datos y login) y todo lo demás: directo a la red
+
+  if (own) {
+    // Archivos propios: primero la red (así una versión nueva llega entera en la primera apertura);
+    // si no hay señal o tarda más de 3 s, lo guardado. Antes se servía lo guardado y se actualizaba
+    // en segundo plano, pero iOS corta el service worker antes de guardar: index.html quedaba viejo
+    // con app.js nuevo (gym-v78: "Cómo se hace" no aparecía porque faltaba fotos.js).
+    const net = fetch(new Request(url, { cache: 'no-cache' })).then((res) => {
+      if (res && res.ok) {
+        const copy = res.clone();
+        e.waitUntil(caches.open(CACHE).then((c) => c.put(e.request, copy)));
+      }
+      return res;
+    });
+    e.waitUntil(net.catch(() => {}));
+    const late = new Promise((r) => setTimeout(r, 3000));
+    e.respondWith(
+      Promise.race([net.catch(() => null), late.then(() => null)])
+        .then((res) => res || caches.match(e.request, { ignoreSearch: true }))
+        .then((res) => res || net)                        // nada guardado: esperar a la red
+    );
+    return;
+  }
 
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then((cached) => {
