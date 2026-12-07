@@ -1251,6 +1251,7 @@
     });
     if (!hist.length) return null;
     const kind = drop ?? hist[hist.length - 1].drop;
+    const lastDate = hist[hist.length - 1].date;      // la última vez que lo hizo, con o sin drop
     hist = hist.filter((x) => x.drop === kind);
     if (!hist.length) return null;
     const cur = hist[hist.length - 1];
@@ -1258,7 +1259,9 @@
     const text = String((re ? re.reps : cur.target) ?? '').trim(), sets = Number(re ? re.sets : cur.sets) || cur.sets;
     const range = repRange(text, hist[0].reps[0]);
     // Parate: hace mucho que no se hace. Se vuelve con menos peso, sin importar lo de antes.
-    if (cur.date <= daysAgoStr(PROG_BREAK_DAYS) && range) {
+    // Cuenta la última vez que lo hizo de cualquier forma: si la rutina pasó de drop set a series normales
+    // (o al revés), las sesiones del otro tipo no se comparan, pero tampoco es un parate.
+    if (lastDate <= daysAgoStr(PROG_BREAK_DAYS) && range) {
       const days = Math.round((Date.parse(todayStr()) - Date.parse(cur.date)) / 864e5);
       return { verdict: 'volver', weight: cur.weight, range, sets, reps: cur.reps, sessions: 0, days, effort: true,
                back: cur.date < daysAgoStr(PROG_MAX_DAYS) ? PROG_BACK_LONG : PROG_BACK, why: `hace ${days} días que no lo hacés` };
