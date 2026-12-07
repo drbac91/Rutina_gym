@@ -12,7 +12,7 @@
     tab: 'train',
     editId: null,        // id de una sesión ya terminada que se está editando
     open: new Set(),     // ejercicios del editor que están desplegados
-    pasteOpen: false,    // caja para pegar el JSON de una rutina
+    pasteOpen: false,    // caja para pegar la rutina que devolvió la IA
     sel: null,           // Historial: ids elegidos para compartir (null = modo normal)
     progKey: null,       // ejercicio elegido en Progreso
     progDay: null,       // día elegido en el gráfico de volumen por día
@@ -231,7 +231,7 @@
     return [window.EXAMPLE_DATA, window.SEED_DATA].some((d) => d && sig(d.routine.days) === mine);
   }
   const exampleNote = () => (isExampleRoutine()
-    ? `<div class="note"><b>Esta es una rutina de ejemplo.</b> Cambiala en la pestaña Rutina o cargá la tuya en Datos → Importar rutina. Tocá un día para empezar a anotar.</div>`
+    ? `<div class="note"><b>Esta es una rutina de ejemplo.</b> Cambiala en la pestaña Rutina o cargá la tuya en Opciones → Cargar tu rutina. Tocá un día para empezar a anotar.</div>`
     : '');
 
   /** RIR de la vez anterior, solo si se cargó y las opciones lo permiten. Igual en todas: "RIR 2 en todas". */
@@ -1623,7 +1623,7 @@
         <p class="muted">${n} sesión(es) guardadas. ${window.Cloud && Cloud.user
           ? 'Se guardan en este dispositivo y en la nube. Igual conviene exportar un backup de vez en cuando.'
           : 'Tus datos viven solo en este dispositivo: hacé un backup de vez en cuando.'}</p>
-        <button class="primary block" data-act="export-json">Exportar backup (JSON)</button>
+        <button class="primary block" data-act="export-json">Descargar backup</button>
         <button class="block" data-act="import-json">Restaurar un backup (reemplaza todo)</button>
         <input type="file" id="file" accept="application/json,.json" hidden>
       </div>
@@ -1633,14 +1633,21 @@
         <button class="block" data-act="export-csv">Exportar historial (CSV)</button>
       </div>
       <div class="card stack">
-        <h2>Cambiar la rutina</h2>
-        <p class="muted">Reemplaza solo los días y ejercicios. <b>Tu historial no se toca.</b> Antes de aplicar te muestra un resumen. La rutina anterior queda en "Mis rutinas", abajo.</p>
-        <button class="primary block" data-act="import-routine-file">Importar rutina (archivo JSON)</button>
-        <input type="file" id="file-routine" accept="application/json,.json" hidden>
-        <button class="block" data-act="toggle-paste">${ui.pasteOpen ? 'Cancelar' : 'Importar rutina pegando texto'}</button>
+        <h2>Cargar tu rutina</h2>
+        <p class="muted">¿Tenés tu rutina en un PDF, una foto o un mensaje del profe? Tu IA (ChatGPT, Gemini, Claude…) la pasa al formato de la app:</p>
+        <ol class="muted">
+          <li>Tocá <b>Copiar instrucciones para la IA</b>.</li>
+          <li>Abrí tu IA, pegá las instrucciones y adjuntá tu rutina (archivo, foto o texto).</li>
+          <li>Te va a devolver un recuadro con texto. Tocá su botón <b>Copiar</b> y pegalo acá abajo.</li>
+        </ol>
+        <p class="muted">Antes de aplicar te muestro un resumen para revisar. <b>Tu historial no se toca</b> y la rutina de ahora queda en "Mis rutinas".</p>
+        <button class="primary block" data-act="copy-ai-prompt">Copiar instrucciones para la IA</button>
+        <button class="block" data-act="toggle-paste">${ui.pasteOpen ? 'Cancelar' : 'Pegar lo que te dio la IA'}</button>
         ${ui.pasteOpen ? `
-          <textarea id="paste-json" rows="8" placeholder='Pegá acá el JSON de la rutina' spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
-          <button class="primary block" data-act="apply-paste">Aplicar rutina pegada</button>` : ''}
+          <textarea id="paste-json" rows="8" placeholder='Pegá acá lo que te dio la IA' spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+          <button class="primary block" data-act="apply-paste">Aplicar rutina</button>` : ''}
+        <button class="block" data-act="import-routine-file">Cargar desde un archivo</button>
+        <input type="file" id="file-routine" accept="application/json,.json" hidden>
       </div>
       ${savedRoutinesCard()}
       <div class="card stack">
@@ -1692,21 +1699,41 @@
       </div>`;
   }
 
-  /** Importa solo la rutina desde un texto JSON, con resumen y confirmación. */
+  /** Instrucciones para pasarle a cualquier IA (ChatGPT, Gemini…) junto con la rutina del usuario.
+   *  La IA queda afuera de la app: la app solo copia este texto y lee lo que la persona pega de vuelta. */
+  const AI_RULES = `Reglas:
+1. Devolvé SOLO un bloque de código con el resultado, sin texto adentro ni comentarios.
+2. Respetá la rutina tal cual: mismos días, ejercicios, orden, series y repeticiones. No inventes ni agregues nada. Si algo no se lee o es ambiguo, ponelo en "notes" del ejercicio.
+3. Cada ejercicio: "name", "sets" (número), "reps" (texto, ej. "8-12" o "10"), "targetWeight" (kg como número, o null si no figura), "notes" (técnica, descanso, tempo, RIR o lo que diga la rutina).
+4. "muscles": "primary" y "secondary", usando solo estos nombres: ${S.MUSCLES.join(', ')}.
+5. "usesBar": true si se hace con barra y discos. Superseries o biseries: misma letra en "group" (ej. "A") en ejercicios seguidos.
+6. Ejemplo del formato:
+{"routine":{"days":[{"name":"Día 1 · Pecho y tríceps","exercises":[{"name":"Press de banca","sets":4,"reps":"8-10","targetWeight":null,"notes":"","usesBar":true,"muscles":{"primary":["Pecho"],"secondary":["Tríceps","Hombros"]}}]}]}}`;
+  const aiPromptNew = () => `Te voy a pasar mi rutina de gimnasio (archivo, foto o texto). Pasala al formato de mi app «Rutina Gym».
+${AI_RULES}
+Si entendiste, pedime la rutina.`;
+
+  /** Copia un texto largo (instrucciones para la IA). */
+  async function copyText(text, ok) {
+    try { await navigator.clipboard.writeText(text); toast(ok); }
+    catch (err) { alert('No se pudo copiar en este navegador. Probá desde otro (Safari o Chrome).'); }
+  }
+
+  /** Carga solo la rutina desde el texto que devolvió la IA (o un JSON), con resumen y confirmación. */
   function applyRoutineText(text) {
     try {
       const routine = S.parseRoutineImport(text);
       const nEx = routine.days.reduce((n, d) => n + d.exercises.length, 0);
       const resumen = routine.days.map((d) => `• ${d.name}: ${d.exercises.length} ejercicios${d.exercises.length ? '' : '  ⚠ vacío'}`).join('\n');
-      if (!confirm(`Vas a REEMPLAZAR tu rutina actual por esta:\n\n${resumen}\n\nTotal: ${nEx} ejercicios.\nTu historial NO se modifica y la de ahora queda en Datos → Mis rutinas.\n\n¿Continuar?`)) return;
+      if (!confirm(`Vas a REEMPLAZAR tu rutina actual por esta:\n\n${resumen}\n\nTotal: ${nEx} ejercicios.\nTu historial NO se modifica y la de ahora queda en Opciones → Mis rutinas.\n\n¿Continuar?`)) return;
       S.replaceRoutine(routine);
       ui.pasteOpen = false;
       toast('Rutina actualizada ✓ — revisá las notas marcadas');
       go('routine');
     } catch (err) {
       alert(/JSON válido/.test(err.message)
-        ? 'Ese texto no tiene el formato de rutina de esta app. Pedile a quien te armó la rutina el archivo para esta app (termina en .json) e importalo con "Importar rutina (archivo JSON)".'
-        : 'No se pudo importar la rutina: ' + err.message);
+        ? 'No encontré una rutina en ese texto. Copiá el recuadro que te dio la IA con su botón «Copiar». Si no te dio un recuadro, pedile: «Devolvelo en un solo bloque de código».'
+        : 'No se pudo cargar la rutina: ' + err.message + '\n\nPedile a tu IA que lo corrija y que devuelva la rutina completa en un solo bloque de código.');
     }
   }
 
@@ -2294,6 +2321,7 @@
       }
       case 'import-routine-file': document.getElementById('file-routine').click(); break;
       case 'toggle-paste': ui.pasteOpen = !ui.pasteOpen; render(); break;
+      case 'copy-ai-prompt': copyText(aiPromptNew(), 'Instrucciones copiadas. Pegalas en tu IA y adjuntá tu rutina.'); break;
       case 'apply-paste': applyRoutineText(document.getElementById('paste-json').value); break;
       case 'use-routine': {
         const r = S.savedRoutines().find((x) => x.id === btn.dataset.id);
@@ -2310,7 +2338,7 @@
         break;
       }
       case 'reset-routine':
-        if (confirm('¿Reemplazar tu rutina actual por la de ejemplo? El historial se conserva y la de ahora queda en Datos → Mis rutinas.')) {
+        if (confirm('¿Reemplazar tu rutina actual por la de ejemplo? El historial se conserva y la de ahora queda en Opciones → Mis rutinas.')) {
           try { await S.resetRoutine(); toast('Rutina de ejemplo cargada'); render(); } catch (err) { alert(err.message); }
         }
         break;

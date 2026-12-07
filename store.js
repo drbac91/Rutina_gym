@@ -1611,7 +1611,12 @@
    *  ({ routine:{days} }) o solo { days }. Devuelve la rutina limpia SIN aplicarla. */
   function parseRoutineImport(text) {
     let data;
-    try { data = JSON.parse(text); } catch (e) { throw new Error('El texto no es un JSON válido.'); }
+    try { data = JSON.parse(text); } catch (e) {
+      // Lo que devuelve una IA suele traer ```json ... ``` o una frase antes/después: probar del primer { al último }.
+      const t = String(text || ''), a = t.indexOf('{'), b = t.lastIndexOf('}');
+      try { data = a >= 0 && b > a ? JSON.parse(t.slice(a, b + 1)) : null; } catch (e2) { data = null; }
+      if (!data) throw new Error('El texto no es un JSON válido.');
+    }
     const days = data && (data.routine ? data.routine.days : data.days);
     if (!Array.isArray(days) || !days.length) throw new Error('No encontré días de rutina ("routine.days") en el JSON.');
     if (!days.every((d) => d && Array.isArray(d.exercises))) throw new Error('Cada día tiene que tener una lista "exercises".');
