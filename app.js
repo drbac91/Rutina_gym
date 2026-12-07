@@ -323,6 +323,21 @@
     return p ? `<div class="note revisar"><b>Lo vas salteando:</b> quedó sin hacer en ${p.count} de las últimas ${p.of} sesiones. ¿Lo cambiás o lo sacás de la rutina?</div>` : '';
   }
 
+  /** Calentamiento sugerido hacia el peso más alto de hoy (series cargadas u objetivo de progresión).
+   *  Solo se muestra; se esconde al completar el ejercicio (CSS). */
+  function warmupNote(s, ex) {
+    if (s.finished || !S.opt('warmup')) return '';
+    const mode = loadMode(ex);
+    if (mode === 'bar' && ex.bar == null) return '';   // sin barra elegida no se puede armar
+    const p = S.progressionOf(S.exKey(ex.name), !!ex.drop), g = p && progGoal(ex, p);
+    const work = Math.max(g ? g.w : 0, ...ex.sets.map((st) => st.weight || 0));
+    const ramp = S.warmupRamp(work, mode, ex.bar, unit() === 'lb' ? 5 : 2.5);
+    if (!ramp.length) return '';
+    const load = ({ w }) => mode === 'bar' ? (w === ex.bar ? 'barra sola' : `${fmt((w - ex.bar) / 2)} por lado`)
+      : mode === 'bricks' ? `${fmt(w / S.BRICK_KG)} bloques` : `${fmt(w)} ${unit()}`;
+    return `<p class="prev warmup"><b>Calentamiento:</b> ${ramp.map((r) => `${load(r)} ×${r.reps}`).join(' · ')}</p>`;
+  }
+
   /** Tarjeta de un ejercicio normal. */
   function exerciseCard(s, ex, i) {
     return `
@@ -332,6 +347,7 @@
         <p class="prev">${prevText(s, ex)}</p>
         ${stallNote(s, i)}${skipNote(s, ex)}
         ${barPicker(ex, i)}
+        ${warmupNote(s, ex)}
         ${ex.drop ? helpBox('drop', '↳ <b>Drop set:</b> cada serie tiene una segunda parte sin descanso, con menos peso.') : ''}
         <div class="set-head"><span>#</span><span>${weightHead(ex)}</span><span>${S.opt('rir') ? 'reps · RIR' : 'reps'}</span><span></span><span></span></div>
         ${ex.sets.map((st, j) => setRow(st, j, ex)).join('')}
@@ -1595,6 +1611,7 @@
         ${row('rirPrev', 'RIR de la vez anterior', 'Junto a "Última vez", muestra el RIR que anotaste. Solo se ve si el RIR está prendido.')}
         ${row('rest', 'Contador de descanso', 'En la barra de la sesión, cuánto hace que marcaste la última serie. No suena: se mira.')}
         ${row('rpe', 'RPE por ejercicio', 'Un casillero por ejercicio para anotar qué tan duro fue (1 a 10). También se ve en el Historial.')}
+        ${row('warmup', 'Calentamiento sugerido', 'Antes de las series, una rampa de pesos livianos hacia el peso de hoy. Solo se muestra: no se guarda ni cuenta.')}
         ${row('e1rmHist', '1RM estimado en el Historial', 'Una cifra chica por ejercicio: el 1RM de tu mejor serie de hasta 10 repeticiones.')}
         ${row('help', 'Ayudas y explicaciones', 'Los cuadros de ayuda y el botón ⓘ. Los avisos importantes se ven siempre.')}
         <button class="block" data-act="tour">Ver el recorrido de primer uso</button>

@@ -526,6 +526,20 @@
     return st.weight != null ? round2(st.weight / BRICK_KG) : null;
   }
 
+  /** Series de calentamiento sugeridas antes de un peso de trabajo: [{ w, reps }]. Solo se muestran,
+   *  nunca se guardan. mode 'bar' (bar = peso de la barra), 'bricks' o 'plain'; step = salto de carga. */
+  function warmupRamp(work, mode, bar, step) {
+    if (!(work > 0)) return [];
+    const fit = (w) => mode === 'bar' ? bar + 2 * Math.floor((w - bar) / 2 / 1.25) * 1.25   // discos de a 1,25 por lado
+      : mode === 'bricks' ? Math.floor(w / BRICK_KG) * BRICK_KG : Math.floor(w / step) * step;
+    const out = mode === 'bar' && bar > 0 && bar <= work * 0.6 ? [{ w: bar, reps: 10 }] : [];
+    for (const [pct, reps] of [[0.5, 8], [0.7, 5], [0.85, 3]]) {
+      const w = round2(fit(work * pct));
+      if (w > 0 && w < work && (mode !== 'bar' || w >= bar) && (!out.length || w > out[out.length - 1].w)) out.push({ w, reps });
+    }
+    return out;
+  }
+
   /** Cambia la barra de un ejercicio en la sesión: se conservan los discos por lado
    *  y se recalculan los totales (también los del drop). */
   function setSessionBar(ex, bar) {
@@ -1510,7 +1524,7 @@
 
   /* Opciones de visualización de ESTE dispositivo (no se sincronizan ni tocan los datos):
      esconder algo nunca borra lo guardado. Cada opción trae su valor de fábrica. */
-  const OPTION_DEFAULTS = { rir: true, rirPrev: true, rpe: false, e1rmHist: true, help: true, rest: false };
+  const OPTION_DEFAULTS = { rir: true, rirPrev: true, rpe: false, e1rmHist: true, help: true, rest: false, warmup: true };
   function opt(k) { const v = getPref('opt.' + k); return v === undefined ? !!OPTION_DEFAULTS[k] : !!v; }
   function setOpt(k, on) { if (k in OPTION_DEFAULTS) setPref('opt.' + k, !!on); }
   /* Contador de descanso: hora en que se marcó la última serie. Solo en este dispositivo (preferencias),
@@ -1751,7 +1765,7 @@
     e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, sessionMinutes,
     mergeRemoteExtras, bodyweightSeries, bodyweightAt, setBodyweight, deleteBodyweight, normBodyweights, setSessionBodyweight, setSessionExtra, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
     isDropExercise, blankDrop, setVolume, groupRuns, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
-    bricksTotal, bricksOf, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
+    bricksTotal, bricksOf, warmupRamp, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,
