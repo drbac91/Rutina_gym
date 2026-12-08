@@ -360,6 +360,7 @@
       // Sin lugar: lo actual vale más que las copias automáticas. Primero se deja solo la más nueva;
       // si tampoco alcanza, se sacan todas. Se reintenta en cada paso.
       try {
+        try { localStorage.removeItem(DAILY_KEY); localStorage.setItem(KEY, JSON.stringify(state)); if (ok) markWritten(); if (!silent && Store.onCommit) Store.onCommit(); return ok; } catch (e0) { /* sigue */ }
         const list = readBackups();
         if (!list.length) throw err;
         try {
@@ -450,6 +451,60 @@
     }
   }
 
+  /* Copias diarias: una por día (la primera vez que se abre la app ese día), las últimas 7. Van aparte
+     de las 3 copias por acciones, así ninguna acción las descarta. */
+  const DAILY_KEY = 'gymapp.v1.daily';
+  const MAX_DAILY = 7;
+  function readDaily() {
+    try { const l = JSON.parse(localStorage.getItem(DAILY_KEY)); return Array.isArray(l) ? l.filter((b) => b && b.state) : []; }
+    catch (e) { return []; }
+  }
+  function dailyBackup() {
+    if (!state || !state.sessions.some((s) => s.finished)) return;
+    const day = todayStr(), list = readDaily();
+    if (list[0] && list[0].day === day) return;
+    let owner = null;
+    try { owner = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
+    list.unshift({ at: Date.now(), day, reason: 'diaria', owner, state: JSON.parse(JSON.stringify(state)) });
+    for (let n = Math.min(list.length, MAX_DAILY); n > 0; n--) {   // si no entran todas, menos (nunca a costa de los datos)
+      try { localStorage.setItem(DAILY_KEY, JSON.stringify(list.slice(0, n))); return; } catch (e) { /* probar con menos */ }
+    }
+  }
+  const summary = (b, cur) => ({
+    at: b.at, reason: b.reason, mine: !b.owner || b.owner === cur,
+    sessions: Array.isArray(b.state.sessions) ? b.state.sessions.filter((s) => s && s.finished !== false).length : 0,
+    days: b.state.routine && Array.isArray(b.state.routine.days) ? b.state.routine.days.length : 0,
+  });
+  const listDaily = () => {
+    let cur = null;
+    try { cur = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
+    return readDaily().map((b) => summary(b, cur));
+  };
+  /** Vuelve a una copia diaria (lo de ahora queda como copia). */
+  function restoreDaily(at) {
+    const b = readDaily().find((x) => x.at === at);
+    let cur = null;
+    try { cur = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
+    if (!b || !summary(b, cur).mine) return false;
+    const next = normalize(b.state);
+    allowBulk();
+    backup('recuperar');
+    state = next;
+    commit();
+    return true;
+  }
+
+  /** Vuelve a un estado completo (copia de la nube). Lo de ahora queda como copia. */
+  function restoreState(raw) {
+    let next;
+    try { next = normalize(raw); } catch (e) { return false; }
+    allowBulk();
+    backup('recuperar');
+    state = next;
+    commit();
+    return true;
+  }
+
   /** Resumen de las copias para mostrarlas en Datos (sin el estado completo). mine = es de la cuenta
    *  actual (o de nadie): las de otra cuenta de este teléfono no se ofrecen, para no mezclar datos. */
   const listBackups = () => {
@@ -468,10 +523,25 @@
     const b = readBackups()[i];
     if (!b || !listBackups()[i].mine) return false;     // nunca se cargan datos de otra cuenta
     const next = normalize(b.state);
+    allowBulk();
     backup('recuperar');
     state = next;
     commit();                                  // si hay sesión iniciada, se sube a la nube
     return true;
+  }
+
+  /** Músculos de la rutina: los ejercicios de `dstDays` sin músculos los toman de `srcDays` (mismo id o,
+   *  si no, mismo nombre). Así una versión de la rutina sin músculos no borra los que había. Devuelve cuántos. */
+  function fillRoutineGaps(dstDays, srcDays) {
+    const src = (srcDays || []).flatMap((d) => (d && d.exercises) || []).filter((e) => e && e.muscles);
+    let n = 0;
+    (dstDays || []).forEach((d) => (d.exercises || []).forEach((e) => {
+      if (e.muscles) return;
+      const o = src.find((x) => x.id === e.id) || src.find((x) => exKey(x.name) === exKey(e.name));
+      const m = o && normMuscles(o.muscles);
+      if (m) { e.muscles = m; n++; }
+    }));
+    return n;
   }
 
   /** Completa RIR (por serie) y RPE (por ejercicio) que falten en `dst` tomándolos de `src`, otra versión de
@@ -495,6 +565,10 @@
         if (!st || !ss || st.rir != null || ss.rir == null) return;
         if (!same(st.weight, ss.weight) || !same(st.reps, ss.reps)) return;
         st.rir = ss.rir; n++;
+      });
+      (ex.sets || []).forEach((st, i) => {              // notas de la serie: tampoco se pierden
+        const ss = sx.sets[i];
+        if (st && ss && !st.note && ss.note && same(st.weight, ss.weight) && same(st.reps, ss.reps)) { st.note = ss.note; n++; }
       });
     });
     return n;
@@ -1589,7 +1663,14 @@
   }
 
   /** Reemplaza todo el estado (guardando antes un respaldo del actual). */
+  /* Cambios grandes pedidos a propósito (recuperar una copia, importar un archivo): la próxima subida
+     no pasa por el freno de subida masiva de cloud.js. */
+  let bulkOk = 0;                              // hora del pedido: vale un minuto
+  const allowBulk = () => { bulkOk = Date.now(); };
+  const takeBulkOk = () => { const v = Date.now() - bulkOk < 60000; bulkOk = 0; return v; };
+
   function replaceAll(newState, reason) {
+    allowBulk();
     backup(reason || 'import');
     state = newState;
     commit();
@@ -1861,7 +1942,7 @@
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,
-    backup, listBackups, restoreBackup, fillEffort, setRoutine, upsertSession, removeSession, resetToSeed,
+    backup, listBackups, restoreBackup, restoreState, dailyBackup, listDaily, restoreDaily, fillEffort, fillRoutineGaps, allowBulk, takeBulkOk, setRoutine, upsertSession, removeSession, resetToSeed,
     swapExercise, parseRoutineImport, replaceRoutine, savedRoutines, useSavedRoutine, deleteSavedRoutine,
     /** Forma normalizada (para que cloud.js compare CONTENIDO, sin importar orden ni campos vacíos). */
     canonSession: (x) => { const { updatedAt, ...rest } = normSession(x); return rest; },
