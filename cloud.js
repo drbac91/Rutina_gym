@@ -390,6 +390,9 @@
       pushed.routine = routineHash(); transitional.delete('routine'); savePushed();
       dirty = false;
     }
+    // Sin registro de haber subido la rutina desde acá (dispositivo que no sincronizaba hace mucho):
+    // su copia no es una edición local; se trata como la transición (gana la más nueva, con copia local).
+    if (dirty && pushed.routine === undefined && (Number(st.routineUpdatedAt) || 0) > 0) transitional.add('routine');
     if (dirty && transitional.has('routine')) {
       transitional.delete('routine');
       if (!remoteNewer) return false;                    // la local es la más nueva: se sube

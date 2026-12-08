@@ -500,21 +500,29 @@
     return n;
   }
 
-  /** Recupera SOLO RIR y RPE de una copia automática: los completa en las sesiones de ahora que los perdieron.
+  /** Recupera SOLO RIR y RPE (y barra / bloques de la rutina) de una copia automática: completa lo que falta ahora.
    *  No agrega, borra ni cambia nada más (las sesiones nuevas quedan igual) y no hace una copia nueva, para no
    *  descartar la más vieja. Devuelve { values, sessions } o null si la copia no se puede usar. */
   function recoverEffort(at) {
     const list = readBackups(), i = list.findIndex((x) => x.at === at);
     const b = list[i];
     if (!b || !listBackups()[i].mine || !Array.isArray(b.state.sessions)) return null;
-    let values = 0, sessions = 0;
+    let values = 0, sessions = 0, equip = 0;
     b.state.sessions.forEach((old) => {
       const cur = old && find(state.sessions, old.id);
       const k = cur ? fillEffort(cur, old) : 0;
       if (k) { values += k; sessions++; }
     });
-    if (values) commit();                      // se sube a la nube como un cambio normal
-    return { values, sessions };
+    // Barra / bloques de la rutina de la copia, solo en ejercicios que ahora están sin barra ni bloques.
+    const oldEx = ((b.state.routine && b.state.routine.days) || []).flatMap((d) => (d && d.exercises) || []);
+    state.routine.days.forEach((d) => d.exercises.forEach((e) => {
+      if (e.usesBar || e.usesBricks) return;
+      const o = oldEx.find((x) => x && exKey(x.name) === exKey(e.name) && (x.usesBar || x.usesBricks));
+      if (!o) return;
+      e.usesBar = !!o.usesBar; e.usesBricks = !o.usesBar && !!o.usesBricks; equip++;
+    }));
+    if (values || equip) commit();             // se sube a la nube como un cambio normal
+    return { values, sessions, equip };
   }
 
   /** Carga la rutina de ejemplo (la de quien instala la app por primera vez): primero ejemplo.json

@@ -1717,11 +1717,11 @@
     return `
       <div class="card stack">
         <h2>Copias automáticas</h2>
-        <p class="muted">La app guarda lo que tenías antes de reemplazar tus datos. Recuperar una copia reemplaza lo de ahora, que a su vez queda como copia. «Solo RIR y RPE» completa los que falten en tus sesiones de ahora y no cambia nada más.</p>
+        <p class="muted">La app guarda lo que tenías antes de reemplazar tus datos. Recuperar una copia reemplaza lo de ahora, que a su vez queda como copia. «RIR, RPE, barra y bloques» completa solo lo que falte ahora y no cambia nada más.</p>
         ${list.map((b) => `
           <button class="block" data-act="restore-backup" data-at="${b.at}">Recuperar ${esc(copyName(b.at))}
             <small class="muted btn-sub">${b.sessions} sesión(es) · ${b.days} día(s) de rutina${BACKUP_WHY[b.reason] ? ' · ' + BACKUP_WHY[b.reason] : ''}</small></button>
-          <button class="block quiet" data-act="restore-effort" data-at="${b.at}">Solo RIR y RPE de la ${esc(copyName(b.at))}</button>`).join('')}
+          <button class="block quiet" data-act="restore-effort" data-at="${b.at}">RIR, RPE, barra y bloques de la ${esc(copyName(b.at))}</button>`).join('')}
       </div>`;
   }
 
@@ -2366,10 +2366,10 @@ Si entendiste, pedime la rutina.`;
       }
       case 'restore-effort': {
         const at = Number(btn.dataset.at);
-        if (!confirm(`¿Completar RIR y RPE desde la ${copyName(at)}?\n\nSolo se completan los que faltan, en las series con el mismo peso y reps. No se borra ni se cambia nada más.`)) break;
+        if (!confirm(`¿Completar RIR, RPE, barra y bloques desde la ${copyName(at)}?\n\nRIR y RPE: solo los que faltan, en series con el mismo peso y reps. Barra y bloques: solo en ejercicios que ahora están sin ninguno. No se borra ni se cambia nada más.`)) break;
         const r = S.recoverEffort(at);
         if (!r) alert('No se pudo leer esa copia.');
-        else toast(r.values ? `Listo: ${r.values} valor(es) de RIR/RPE en ${r.sessions} sesión(es) ✓` : 'Esa copia no tiene RIR ni RPE que falten ahora');
+        else toast(r.values || r.equip ? `Listo: ${r.values} valor(es) de RIR/RPE en ${r.sessions} sesión(es)${r.equip ? ` y ${r.equip} ejercicio(s) con barra o bloques` : ''} ✓` : 'Esa copia no tiene nada que falte ahora');
         render();
         break;
       }
