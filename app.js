@@ -192,6 +192,17 @@
     return s ? trainSession(s) : trainPicker();
   }
 
+  /** Grupos musculares más trabajados de un día ("Pecho · Tríceps · Hombros"), o '' si no hay músculos cargados
+   *  o si el nombre del día ya los dice todos (ej.: "Día 1 · Pecho, hombros y tríceps"). */
+  function dayMusclesText(d) {
+    const r = S.dayMuscles(d);
+    if (!r) return '';
+    const norm = (x) => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const name = norm(d.name);
+    if (r.full) return /complet|full|cuerpo/.test(name) ? '' : 'Cuerpo completo';
+    return r.groups.every((g) => name.includes(norm(g).slice(0, 5))) ? '' : r.groups.join(' · ');
+  }
+
   function trainPicker() {
     const days = S.state.routine.days;
     if (!days.length) return '<h1>Entrenar</h1><p class="empty">No hay días en la rutina. Creá uno en la pestaña Rutina.</p>';
@@ -211,12 +222,13 @@
       <button class="hero block" data-act="start" data-day="${esc(nextDay.id)}">
         <span class="eyebrow">Sugerido hoy</span>
         <span class="hero-name">${esc(nextDay.name)}</span>
+        ${dayMusclesText(nextDay) ? `<span class="hero-muscles">${esc(dayMusclesText(nextDay))}</span>` : ''}
         <span class="hero-meta">${nextDay.exercises.length} ejercicios${when(nextDay)}</span>
         <span class="hero-go">Empezar ${ICON.arrow}</span>
       </button>` : '';
     const others = days.filter((d) => d !== nextDay).map((d) => `
       <button class="day-btn" data-act="start" data-day="${esc(d.id)}">
-        <span>${esc(d.name)}<small>${d.exercises.length} ejercicios${when(d)}</small></span>
+        <span>${esc(d.name)}${dayMusclesText(d) ? `<small class="day-muscles">${esc(dayMusclesText(d))}</small>` : ''}<small>${d.exercises.length} ejercicios${when(d)}</small></span>
         ${ICON.chevron}
       </button>`).join('');
     return `<h1>¿Qué día entrenás?</h1>${tourCard}${exampleNote()}${hero}${others ? `<div class="card daylist">${others}</div>` : ''}`;
@@ -1439,6 +1451,7 @@
         <button class="fixed icon" data-act="day-down" ${di === n - 1 ? 'disabled' : ''} aria-label="Bajar día">↓</button>
         <button class="fixed icon danger" data-act="del-day" aria-label="Borrar día">${ICON.trash}</button>
       </div>
+      ${dayMusclesText(d) ? `<p class="day-muscles">${esc(dayMusclesText(d))}</p>` : ''}
       ${(() => {
         const inSS = new Set(S.groupRuns(d.exercises).filter((r) => r.length > 1).flat());
         return d.exercises.map((e, ei) => exerciseEditor(e, ei, d.exercises.length, inSS.has(ei),
