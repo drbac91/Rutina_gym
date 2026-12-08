@@ -566,6 +566,48 @@
   }
   const recoverRoutineInfo = () => lostRoutineInfo(true);
 
+  /** Cuando no hay copia para recuperar la rutina anterior (lostRoutineInfo = null) y nada dice de qué rutina es
+   *  cada sesión: ¿desde qué fecha se usa la actual? Propone el comienzo del ciclo en que apareció por primera vez
+   *  el último día que se agregó (ej.: Día 4). null si no hace falta (hay rutina anterior anotada o no hay datos). */
+  function routineSplitSuggestion() {
+    const r = state.routine;
+    if (r.legacy || (r.saved || []).length) return null;
+    const fin = sortedSessions().filter((s) => s.finished && !s.extra);
+    if (!fin.length || fin.some((s) => s.routineId)) return null;
+    const days = r.days.filter((d) => d.exercises.length);
+    const firstOf = days.map((d) => fin.findIndex((s) => isDay(s, d))).filter((i) => i > 0);
+    if (!firstOf.length) return null;
+    const i = Math.max(...firstOf);
+    const c = cycles().list.find((x) => x.ids.includes(fin[i].id));
+    return c ? c.start : fin[i].date;
+  }
+
+  /** Arma la rutina anterior con las sesiones de antes de `date` (sus días y, de cada uno, los ejercicios de su
+   *  última sesión), la deja en "Mis rutinas" como dueña de esas sesiones (legacy) y anota la actual en las de
+   *  `date` en adelante. Así cada ciclo se mide con su rutina. Devuelve { before, after } o null. */
+  function splitRoutineAt(date) {
+    if (!isDateStr(date)) return null;
+    const r = state.routine;
+    const fin = sortedSessions().filter((s) => s.finished);
+    const before = fin.filter((s) => s.date < date), after = state.sessions.filter((s) => s.date >= date);
+    if (!before.length) return null;
+    const byDay = new Map();
+    before.forEach((s) => byDay.set(s.dayId || normName(s.dayName), s));            // queda la última de cada día
+    const oldDays = [...byDay.values()]
+      .sort((a, b) => String(a.dayName).localeCompare(String(b.dayName), 'es', { numeric: true }))
+      .map((s) => ({ id: s.dayId || uid(), name: s.dayName || 'Día',
+        exercises: s.exercises.map((ex) => ({ name: ex.name, sets: (ex.target && ex.target.sets) || ex.sets.length || 3,
+          reps: (ex.target && ex.target.reps) || '' })) }));
+    backup('rutina');
+    const oldId = uid(), curId = r.id || uid();
+    const next = { days: r.days, id: curId, legacy: oldId };
+    state.routine = withOptional(next, 'saved', [...(r.saved || []), { id: oldId, savedAt: Date.now(), days: normDays(oldDays) }]);
+    after.forEach((s) => { if (!s.routineId) s.routineId = curId; });
+    allowBulk();
+    commit();
+    return { before: before.length, after: after.length };
+  }
+
   /** Vuelve a un estado completo (copia de la nube). Lo de ahora queda como copia. */
   function restoreState(raw) {
     let next;
@@ -2064,7 +2106,7 @@
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,
-    backup, listBackups, restoreBackup, restoreState, dailyBackup, listDaily, restoreDaily, lostExtras, recoverExtras, lostRoutineInfo: () => lostRoutineInfo(false), recoverRoutineInfo, fillEffort, fillRoutineGaps, allowBulk, takeBulkOk, setRoutine, upsertSession, removeSession, resetToSeed,
+    backup, listBackups, restoreBackup, restoreState, dailyBackup, listDaily, restoreDaily, lostExtras, recoverExtras, lostRoutineInfo: () => lostRoutineInfo(false), recoverRoutineInfo, routineSplitSuggestion, splitRoutineAt, fillEffort, fillRoutineGaps, allowBulk, takeBulkOk, setRoutine, upsertSession, removeSession, resetToSeed,
     swapExercise, parseRoutineImport, replaceRoutine, savedRoutines, useSavedRoutine, deleteSavedRoutine,
     /** Forma normalizada (para que cloud.js compare CONTENIDO, sin importar orden ni campos vacíos). */
     canonSession: (x) => { const { updatedAt, ...rest } = normSession(x); return rest; },
