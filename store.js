@@ -474,6 +474,113 @@
     return true;
   }
 
+  /** Completa RIR (por serie) y RPE (por ejercicio) que falten en `dst` tomándolos de `src`, otra versión de
+   *  la MISMA sesión (una copia automática o la de la nube). Solo donde coinciden el ejercicio (mismo nombre,
+   *  en orden) y la serie (misma posición, peso y reps). Nunca pisa un valor que ya está. No guarda.
+   *  Devuelve cuántos valores completó. */
+  function fillEffort(dst, src) {
+    if (!dst || !Array.isArray(dst.exercises) || !src || !Array.isArray(src.exercises)) return 0;
+    const from = normSession(src);
+    const used = new Set();
+    const same = (a, b) => (a == null ? null : Number(a)) === (b == null ? null : Number(b));
+    let n = 0;
+    dst.exercises.forEach((ex) => {
+      const j = from.exercises.findIndex((x, k) => !used.has(k) && exKey(x.name) === exKey(ex.name));
+      if (j < 0) return;
+      used.add(j);
+      const sx = from.exercises[j];
+      if (ex.rpe == null && sx.rpe != null) { ex.rpe = sx.rpe; n++; }
+      (ex.sets || []).forEach((st, i) => {
+        const ss = sx.sets[i];
+        if (!st || !ss || st.rir != null || ss.rir == null) return;
+        if (!same(st.weight, ss.weight) || !same(st.reps, ss.reps)) return;
+        st.rir = ss.rir; n++;
+      });
+    });
+    return n;
+  }
+
+  /** Recupera SOLO RIR y RPE (y barra / bloques de la rutina) de una copia automática: completa lo que falta ahora.
+   *  No agrega, borra ni cambia nada más (las sesiones nuevas quedan igual) y no hace una copia nueva, para no
+   *  descartar la más vieja. Devuelve { values, sessions } o null si la copia no se puede usar. */
+  function recoverEffort(at) {
+    const list = readBackups(), i = list.findIndex((x) => x.at === at);
+    const b = list[i];
+    if (!b || !listBackups()[i].mine || !Array.isArray(b.state.sessions)) return null;
+    let values = 0, sessions = 0, equip = 0;
+    b.state.sessions.forEach((old) => {
+      const cur = old && find(state.sessions, old.id);
+      const k = cur ? fillEffort(cur, old) : 0;
+      if (k) { values += k; sessions++; }
+    });
+    // Barra / bloques de la rutina de la copia, solo en ejercicios que ahora están sin barra ni bloques.
+    const oldEx = ((b.state.routine && b.state.routine.days) || []).flatMap((d) => (d && d.exercises) || []);
+    state.routine.days.forEach((d) => d.exercises.forEach((e) => {
+      if (e.usesBar || e.usesBricks) return;
+      const o = oldEx.find((x) => x && exKey(x.name) === exKey(e.name) && (x.usesBar || x.usesBricks));
+      if (!o) return;
+      e.usesBar = !!o.usesBar; e.usesBricks = !o.usesBar && !!o.usesBricks; equip++;
+    }));
+    if (values || equip) commit();             // se sube a la nube como un cambio normal
+    return { values, sessions, equip };
+  }
+
+  /** Completa RIR y RPE que falten a partir del texto que la app arma para WhatsApp (Historial → Compartir).
+   *  Cada "*Día…* · lun, 30 nov" marca la fecha; cada "• Ejercicio: … · RIR 2 · RPE 8,5" se busca en las
+   *  sesiones de esa fecha (primero la del mismo día de rutina). Nunca pisa un valor que ya está.
+   *  "RIR 1–2" (rango) es aproximado: la primera serie lleva el mayor, la última el menor y las del medio
+   *  quedan en el medio. Devuelve { values, approx, sessions, missing: [textos no encontrados] }. */
+  function recoverFromText(text) {
+    const MONTHS = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12 };
+    const today = todayStr();
+    const dateOf = (day, mon) => {
+      const m = MONTHS[String(mon).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').slice(0, 3)];
+      if (!m) return null;
+      const p = (n) => String(n).padStart(2, '0');
+      let y = Number(today.slice(0, 4));
+      let d = `${y}-${p(m)}-${p(day)}`;
+      if (d > today) d = `${y - 1}-${p(m)}-${p(day)}`;   // diciembre leído en enero: año anterior
+      return d;
+    };
+    let date = null, dayName = '', values = 0, approx = 0;
+    const touched = new Set(), missing = [];
+    String(text || '').split(/\r?\n/).forEach((raw) => {
+      const line = raw.trim();
+      const h = /^\*(.+?)\*\s*·\s*(?:[^,·]+,\s*)?(\d{1,2})\s+([a-záéíóúñ]+)/i.exec(line);
+      if (h) { dayName = h[1].replace(/\s*\(complemento\)\s*$/, ''); date = dateOf(Number(h[2]), h[3]); return; }
+      const e = /^[•·\-*]\s*(.+?):\s+(.+)$/.exec(line);
+      if (!e || !date) return;
+      const rir = /\bRIR\s+(\d+)(?:\s*[–-]\s*(\d+))?/.exec(e[2]);
+      const rpe = /\bRPE\s+(\d+(?:[.,]5)?)/.exec(e[2]);
+      if (!rir && !rpe) return;
+      const key = exKey(e[1]);
+      const cands = state.sessions.filter((x) => x.finished && x.date === date)
+        .sort((a, b) => (normName(b.dayName) === normName(dayName)) - (normName(a.dayName) === normName(dayName)));
+      let ses = null, ex = null;
+      for (const c of cands) { ex = c.exercises.find((x) => exKey(x.name) === key); if (ex) { ses = c; break; } }
+      if (!ex) { missing.push(`${e[1]} (${date})`); return; }
+      let n = 0;
+      if (rpe && ex.rpe == null) {
+        const v = Number(rpe[1].replace(',', '.'));
+        if (v >= 1 && v <= 10) { ex.rpe = v; n++; }
+      }
+      if (rir) {
+        const hi = Math.max(Number(rir[1]), Number(rir[2] ?? rir[1])), lo = Math.min(Number(rir[1]), Number(rir[2] ?? rir[1]));
+        const done = ex.sets.filter((st) => st.done);
+        done.forEach((st, i) => {
+          if (st.rir != null) return;
+          const v = done.length > 1 ? Math.round(hi - (hi - lo) * i / (done.length - 1)) : lo;
+          if (v > 10) return;
+          st.rir = v; n++;
+          if (hi !== lo) approx++;
+        });
+      }
+      if (n) { values += n; touched.add(ses.id); }
+    });
+    if (values) commit();
+    return { values, approx, sessions: touched.size, missing };
+  }
+
   /** Carga la rutina de ejemplo (la de quien instala la app por primera vez): primero ejemplo.json
    *  por fetch; si no se puede (por ej. al abrir index.html con file://), su copia en seed.js.
    *  rutina.json ya no se carga sola: queda en la nube de cada uno. */
@@ -1208,6 +1315,7 @@
     });
     if (!hist.length) return null;
     const kind = drop ?? hist[hist.length - 1].drop;
+    const lastDate = hist[hist.length - 1].date;      // la última vez que lo hizo, con o sin drop
     hist = hist.filter((x) => x.drop === kind);
     if (!hist.length) return null;
     const cur = hist[hist.length - 1];
@@ -1215,7 +1323,9 @@
     const text = String((re ? re.reps : cur.target) ?? '').trim(), sets = Number(re ? re.sets : cur.sets) || cur.sets;
     const range = repRange(text, hist[0].reps[0]);
     // Parate: hace mucho que no se hace. Se vuelve con menos peso, sin importar lo de antes.
-    if (cur.date <= daysAgoStr(PROG_BREAK_DAYS) && range) {
+    // Cuenta la última vez que lo hizo de cualquier forma: si la rutina pasó de drop set a series normales
+    // (o al revés), las sesiones del otro tipo no se comparan, pero tampoco es un parate.
+    if (lastDate <= daysAgoStr(PROG_BREAK_DAYS) && range) {
       const days = Math.round((Date.parse(todayStr()) - Date.parse(cur.date)) / 864e5);
       return { verdict: 'volver', weight: cur.weight, range, sets, reps: cur.reps, sessions: 0, days, effort: true,
                back: cur.date < daysAgoStr(PROG_MAX_DAYS) ? PROG_BACK_LONG : PROG_BACK, why: `hace ${days} días que no lo hacés` };
@@ -1665,8 +1775,53 @@
       return Object.assign({}, d, { id: same.id });
     });
     const routine = normalize({ routine: { days: withIds } }).routine;
+    keepEquipment(routine.days);               // barra / bloques de los ejercicios que ya existían, como los tenías
     fillMuscles(routine.days);                 // los que no traen músculos (o traen nombres que no se reconocen)
     return routine;
+  }
+
+  /** Barra / bloques que corresponden a un ejercicio por su nombre, según lo que ya configuraste: primero la
+   *  rutina actual, después "Mis rutinas" (la más nueva primero) y, si no, la última sesión en que lo hiciste.
+   *  null si no hay nada con barra ni bloques. `skip`: ejercicio que no cuenta (el mismo que se busca). */
+  function knownEquipment(name, skip) {
+    const key = exKey(name);
+    const routines = [state.routine, ...(state.routine.saved || []).slice().sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))];
+    for (const r of routines) {
+      for (const d of r.days || []) {
+        const e = (d.exercises || []).find((x) => x !== skip && exKey(x.name) === key && (x.usesBar || x.usesBricks));
+        if (e) return { usesBar: !!e.usesBar, usesBricks: !e.usesBar && !!e.usesBricks };
+      }
+    }
+    const list = sortedSessions().reverse();
+    for (const ses of list) {
+      if (!ses.finished) continue;
+      const e = ses.exercises.find((x) => exKey(x.name) === key);
+      if (e) return e.usesBar || e.usesBricks ? { usesBar: !!e.usesBar, usesBricks: !e.usesBar && !!e.usesBricks } : null;
+    }
+    return null;
+  }
+
+  /** Al cargar una rutina: los ejercicios que ya tenías conservan su barra / bloques (la IA no los conoce). */
+  function keepEquipment(days) {
+    (days || []).forEach((d) => d.exercises.forEach((e) => {
+      const k = knownEquipment(e.name, e);
+      if (k) { e.usesBar = k.usesBar; e.usesBricks = k.usesBricks; }
+    }));
+  }
+
+  /** Ejercicios de la rutina actual sin barra ni bloques que antes sí los tenían (en otra rutina o en tus
+   *  sesiones): [{ day, ex, eq }]. Solo mira los que están "sin nada", así no pisa lo que cambiaste a mano. */
+  const equipmentGaps = () => state.routine.days.flatMap((d) => d.exercises
+    .filter((e) => !e.usesBar && !e.usesBricks)
+    .map((e) => ({ day: d, ex: e, eq: knownEquipment(e.name, e) }))
+    .filter((x) => x.eq));
+
+  /** Recupera barra / bloques de esos ejercicios. Sin copia nueva (no descarta la más vieja). Devuelve cuántos. */
+  function fillEquipment(only) {
+    const gaps = equipmentGaps().filter((g) => !only || only(g.ex));
+    gaps.forEach((g) => { g.ex.usesBar = g.eq.usesBar; g.ex.usesBricks = g.eq.usesBricks; });
+    if (gaps.length) commit();
+    return gaps.length;
   }
 
   /** Completa los músculos de los ejercicios que no tienen ninguno, con la sugerencia por nombre (muscles.js).
@@ -1775,7 +1930,7 @@
     claimTab, isActive: () => active,
     sessions: sortedSessions,
     find,
-    suggestMuscles, backReplacement, hasLegacyMuscle, fillMuscles, missingMuscles,
+    suggestMuscles, backReplacement, hasLegacyMuscle, fillMuscles, missingMuscles, equipmentGaps, fillEquipment,
     addDay, deleteDay, reinsertDay, moveDay,
     addExercise, deleteExercise, reinsertExercise, moveExercise, moveExerciseTo, moveExerciseToDay,
     exKey, joinExercises, splitExercise, aliasesOf, normAliases,
@@ -1787,7 +1942,7 @@
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,
-    backup, listBackups, restoreBackup, setRoutine, upsertSession, removeSession, resetToSeed,
+    backup, listBackups, restoreBackup, recoverEffort, fillEffort, recoverFromText, setRoutine, upsertSession, removeSession, resetToSeed,
     swapExercise, parseRoutineImport, replaceRoutine, savedRoutines, useSavedRoutine, deleteSavedRoutine,
     /** Forma normalizada (para que cloud.js compare CONTENIDO, sin importar orden ni campos vacíos). */
     canonSession: (x) => { const { updatedAt, ...rest } = normSession(x); return rest; },

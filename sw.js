@@ -6,7 +6,7 @@
    IMPORTANTE: solo toca los archivos de la app, los scripts de las librerías
    (Chart.js y Firebase) y las fotos de "Cómo se hace" (free-exercise-db fijada). El tráfico de datos y de login de Firebase pasa
    directo, sin caché: si no, se rompería la sincronización. */
-const CACHE = 'gym-v84';
+const CACHE = 'gym-v85';
 // Fotos de "Cómo se hace": versión fija, no cambian nunca. Caché aparte para que no se borre al subir CACHE.
 const FOTOS_CACHE = 'gym-fotos';
 const FOTOS = 'https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@1932bd844ae839ec2d9bcdc95be43f49636ee0d4/exercises/';
