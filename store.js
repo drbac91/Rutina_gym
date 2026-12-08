@@ -494,6 +494,34 @@
     return true;
   }
 
+  /** Sesiones que en alguna copia local (automática o diaria, de esta cuenta) estaban marcadas como complemento
+   *  y ahora no: la subida de un dispositivo con una versión anterior a los complementos (gym-v63) les sacó la
+   *  marca, y cada una repite un día y deja ciclos incompletos. [{ id, date, dayName }] */
+  function lostExtras() {
+    let cur = null;
+    try { cur = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
+    const out = new Map();
+    [...readBackups(), ...readDaily()].forEach((b) => {
+      if (!summary(b, cur).mine || !Array.isArray(b.state.sessions)) return;
+      b.state.sessions.forEach((old) => {
+        if (!old || old.extra !== true || out.has(old.id)) return;
+        const s = find(state.sessions, old.id);
+        if (s && s.finished && !s.extra) out.set(s.id, { id: s.id, date: s.date, dayName: s.dayName });
+      });
+    });
+    return [...out.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+  /** Vuelve a marcar como complemento las sesiones de lostExtras(). Solo cambia esa marca (no quita ejercicios).
+   *  Devuelve cuántas marcó. */
+  function recoverExtras() {
+    const list = lostExtras();
+    if (!list.length) return 0;
+    list.forEach((x) => { find(state.sessions, x.id).extra = true; });
+    allowBulk();                                 // cambio pedido a propósito: puede tocar más de 3 sesiones
+    commit();
+    return list.length;
+  }
+
   /** Vuelve a un estado completo (copia de la nube). Lo de ahora queda como copia. */
   function restoreState(raw) {
     let next;
@@ -1992,7 +2020,7 @@
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,
-    backup, listBackups, restoreBackup, restoreState, dailyBackup, listDaily, restoreDaily, fillEffort, fillRoutineGaps, allowBulk, takeBulkOk, setRoutine, upsertSession, removeSession, resetToSeed,
+    backup, listBackups, restoreBackup, restoreState, dailyBackup, listDaily, restoreDaily, lostExtras, recoverExtras, fillEffort, fillRoutineGaps, allowBulk, takeBulkOk, setRoutine, upsertSession, removeSession, resetToSeed,
     swapExercise, parseRoutineImport, replaceRoutine, savedRoutines, useSavedRoutine, deleteSavedRoutine,
     /** Forma normalizada (para que cloud.js compare CONTENIDO, sin importar orden ni campos vacíos). */
     canonSession: (x) => { const { updatedAt, ...rest } = normSession(x); return rest; },
