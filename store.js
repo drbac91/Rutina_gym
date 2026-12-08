@@ -1499,6 +1499,47 @@
     return { list: [...tot].map(([muscle, sets]) => ({ muscle, sets: round2(sets) })).sort((a, b) => b.sets - a.sets), unassigned };
   }
 
+  /* Grupos musculares de un día, para mostrarlos junto a su nombre ("Pecho · Tríceps · Hombros").
+     Umbrales elegidos con 23 días de rutinas reales y típicas (push/pull/piernas, torso/pierna, cuerpo completo,
+     por grupo): ver el PR que los agregó. */
+  /** Dorsales y Espalda media se muestran juntos como "Espalda" (un día de espalda reparte sus series entre los dos). */
+  const DAY_GROUP = { Dorsales: 'Espalda', 'Espalda media': 'Espalda' };
+  /** El 3.er grupo aparece solo si sus series como músculo PRINCIPAL llegan a esta fracción del 1.º
+   *  (así no entra un músculo que solo suma como secundario, como Hombros en los remos). */
+  const DAY_THIRD_MIN = 0.35;
+  /** Si el tren superior y el inferior tienen cada uno al menos esta parte de las series principales, es "Cuerpo completo". */
+  const DAY_FULL_MIN = 0.15;
+  const UPPER = new Set(['Pecho', 'Espalda', 'Hombros', 'B\u00edceps', 'Tr\u00edceps', 'Trapecios', 'Antebrazos']);
+  const LOWER = new Set(['Cu\u00e1driceps', 'Isquiotibiales', 'Gl\u00fateos', 'Pantorrillas', 'Aductores', 'Abductores']);
+
+  /** Ranking de grupos de un día por series planificadas: principal = 1, secundario = SECONDARY_MUSCLE_FACTOR
+   *  (un ejercicio suma a cada grupo una sola vez). Sin músculos cargados usa la sugerencia por nombre (no la guarda).
+   *  Devuelve { groups: ['Pecho', …] (2 o 3), full: bool } o null si ningún ejercicio tiene músculos. */
+  function dayMuscles(day) {
+    const tot = new Map(), pri = new Map(), first = new Map();
+    (day && day.exercises || []).forEach((e, i) => {
+      const mu = e.muscles || suggestMuscles(e.name);
+      if (!mu) return;
+      const g = (m) => DAY_GROUP[m] || m, w = new Map();
+      mu.secondary.forEach((m) => w.set(g(m), Math.max(w.get(g(m)) || 0, SECONDARY_MUSCLE_FACTOR)));
+      mu.primary.forEach((m) => w.set(g(m), 1));
+      w.forEach((f, k) => {
+        tot.set(k, (tot.get(k) || 0) + f * e.sets);
+        if (!first.has(k)) first.set(k, i);
+        if (f === 1) pri.set(k, (pri.get(k) || 0) + e.sets);
+      });
+    });
+    if (!tot.size) return null;
+    const list = [...tot].map(([m, v]) => ({ m, v, p: pri.get(m) || 0 }))
+      .sort((a, b) => b.v - a.v || b.p - a.p || first.get(a.m) - first.get(b.m));   // empate: el que aparece antes en el día
+    let up = 0, lo = 0;
+    list.forEach((x) => { if (UPPER.has(x.m)) up += x.p; else if (LOWER.has(x.m)) lo += x.p; });
+    const full = up + lo > 0 && Math.min(up, lo) / (up + lo) >= DAY_FULL_MIN;
+    const groups = list.slice(0, 2).map((x) => x.m);
+    if (list[2] && list[2].p >= DAY_THIRD_MIN * list[0].v) groups.push(list[2].m);
+    return { groups, full };
+  }
+
   /** Peso corporal registrado en las sesiones: [{ date, kg }] en orden. */
   /** Peso corporal en el tiempo: el registro de Progreso más (por compatibilidad) los pesos
    *  que se hayan cargado dentro de alguna sesión. Si coinciden en fecha, gana el registro. */
@@ -1935,7 +1976,7 @@
     addExercise, deleteExercise, reinsertExercise, moveExercise, moveExerciseTo, moveExerciseToDay,
     exKey, joinExercises, splitExercise, aliasesOf, normAliases,
     BARS, BRICK_KG, MUSCLES, LEGACY_MUSCLES, BACK_MUSCLES, E1RM_MAX_REPS, SECONDARY_MUSCLE_FACTOR, EFFECTIVE_RIR_MAX,
-    e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, sessionMinutes,
+    e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, dayMuscles, DAY_THIRD_MIN, DAY_FULL_MIN, sessionMinutes,
     mergeRemoteExtras, bodyweightSeries, bodyweightAt, setBodyweight, deleteBodyweight, normBodyweights, setSessionBodyweight, setSessionExtra, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
     isDropExercise, blankDrop, setVolume, groupRuns, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
     bricksTotal, bricksOf, warmupRamp, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
