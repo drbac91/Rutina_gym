@@ -26,13 +26,14 @@
     'rotacion externa': 'external rotation', 'rotacion interna': 'internal rotation with band',
     'dominada asistida': 'band assisted pull up', 'remo invertido': 'inverted row', 'remo gironda': 'seated cable rows',
     'una mano': 'one arm', 'un brazo': 'one arm', 'aduccion': 'thigh adductor', 'abduccion': 'thigh abductor',
+    'remo caballo': 't bar row', 'remo en caballo': 't bar row', 'vuelo frontal': 'front raise', 'vuelo frontale': 'front raise',
     'elevacion de cadera': 'barbell hip thrust', 'isquio': 'lying leg curls', 'femoral': 'lying leg curls',
   };
   const STOP_EXTRA = ['libre', 'neutro', 'neutra', 'prono', 'supino', 'ancho', 'abierto', 'plano', 'plana', 'alta', 'alto',
     'baja', 'bajo', 'variante', 'opcional', 'pesado', 'liviano', 'controlado', 'lento', 'excentrico', 'pausado', 'serie', 'superserie', 'biserie'];
 
   const norm = (o) => { const r = {}; Object.keys(o).forEach((k) => { r[words(k).join(' ')] = o[k]; }); return r; };
-  const PH = norm(Object.assign({}, D.ph, PH_EXTRA)), W = norm(D.w);
+  const PH = norm(Object.assign({}, D.ph, PH_EXTRA)), W = norm(Object.assign({}, D.w, { disco: 'plate', discos: 'plate' }));
   const STOP = new Set([...D.stop, ...STOP_EXTRA].map((x) => words(x).join(' ')));
   const QUAL = new Set(D.qual);
   const PHS = Object.keys(PH).sort((a, b) => b.length - a.length);
