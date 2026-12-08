@@ -1713,7 +1713,6 @@
   /** Copias automáticas que la app guardó antes de reemplazar datos, con botón para volver a cada una. */
   function backupsCard() {
     const list = S.listBackups().filter((b) => b.mine);
-    if (!list.length) return '';
     return `
       <div class="card stack">
         <h2>Copias automáticas</h2>
@@ -1722,6 +1721,10 @@
           <button class="block" data-act="restore-backup" data-at="${b.at}">Recuperar ${esc(copyName(b.at))}
             <small class="muted btn-sub">${b.sessions} sesión(es) · ${b.days} día(s) de rutina${BACKUP_WHY[b.reason] ? ' · ' + BACKUP_WHY[b.reason] : ''}</small></button>
           <button class="block quiet" data-act="restore-effort" data-at="${b.at}">RIR, RPE, barra y bloques de la ${esc(copyName(b.at))}</button>`).join('')}
+        <h2 style="margin-top:12px">RIR y RPE desde WhatsApp</h2>
+        <p class="muted">Pegá los mensajes que armó la app con «Compartir» (uno o varios días). Se completan solo los RIR y RPE que falten; nada se pisa. Si dice un rango («RIR 1–2»), queda aproximado: la primera serie lleva el mayor y la última el menor.</p>
+        <textarea id="wa-text" rows="6" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+        <button class="block" data-act="recover-text">Completar desde el texto</button>
       </div>`;
   }
 
@@ -2362,6 +2365,13 @@ Si entendiste, pedime la rutina.`;
         if (b && confirm(`¿Recuperar la ${copyName(at)}?\n\nTiene ${b.sessions} sesión(es) y ${b.days} día(s) de rutina.\nLo que tenés ahora (${now} sesión(es)) queda guardado como copia.`)) {
           if (S.restoreBackup(at)) { toast('Copia recuperada ✓'); go('history'); } else alert('No se pudo recuperar esa copia.');
         }
+        break;
+      }
+      case 'recover-text': {
+        const r = S.recoverFromText(document.getElementById('wa-text').value);
+        const miss = r.missing.length ? `\n\nNo encontré: ${r.missing.slice(0, 8).join(', ')}${r.missing.length > 8 ? '…' : ''}` : '';
+        alert((r.values ? `Listo: ${r.values} valor(es) de RIR/RPE en ${r.sessions} sesión(es)${r.approx ? ` (${r.approx} RIR aproximados por rango)` : ''}.` : 'No había RIR ni RPE que falten para esas sesiones.') + miss);
+        render();
         break;
       }
       case 'restore-effort': {
