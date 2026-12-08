@@ -1226,13 +1226,19 @@
     const riTxt = ri ? `
         <div class="note revisar"><b>Se perdió de qué rutina es cada sesión</b>${ri.saved ? ` (y ${ri.saved} rutina(s) de «Mis rutinas»)` : ''}: las sesiones de tu rutina anterior se miden con la actual y esos ciclos figuran incompletos. Se puede recuperar de una copia de este teléfono.
           <button class="block" style="margin-top:8px" data-act="recover-routine-info">Recuperar de la copia</button></div>` : '';
+    // Sin copia para recuperarlo: se pregunta desde cuándo se usa la rutina actual y se separan las de antes.
+    const split = !ri && c.incomplete ? S.routineSplitSuggestion() : null;
+    const splitTxt = split ? `
+        <div class="note revisar"><b>¿Antes usabas otra rutina?</b> Las sesiones no tienen anotado con qué rutina se hicieron, así que todas se miden con la actual y los ciclos viejos figuran incompletos. Indicá desde qué fecha usás esta rutina: lo de antes queda como tu rutina anterior en «Mis rutinas».
+          <div class="date-row" style="margin-top:8px"><label for="split-date">Uso esta rutina desde</label><input type="date" id="split-date" value="${esc(split)}"></div>
+          <button class="block" style="margin-top:8px" data-act="split-routine">Separar la rutina anterior</button></div>` : '';
     const lostTxt = lost.length ? `
         <div class="note revisar"><b>${lost.length} complemento(s) perdieron la marca</b> y cuentan como días repetidos, por eso hay ciclos incompletos: ${lost.map((x) => `${esc(x.dayName || 'Sesión')} del ${esc(fmtShort(x.date))}`).join(', ')}.
           <button class="block" style="margin-top:8px" data-act="recover-extras">Volver a marcarlos como complemento</button></div>` : '';
     return `
       <div class="card">
         <h2>Ciclos</h2>
-        ${riTxt}${lostTxt}${missing}${behindTxt}${perDay}
+        ${riTxt}${splitTxt}${lostTxt}${missing}${behindTxt}${perDay}
         <p class="muted">Un ciclo es una vuelta por todos los días de tu rutina${c.total ? ` (${c.total})` : ''}, en cualquier orden. Si repetís un día antes de hacerlos todos, ese ciclo se cierra como incompleto.</p>
       </div>`;
   }
@@ -2281,6 +2287,16 @@ Si entendiste, pedime la rutina.`;
         if (ui.mopen.has(id)) ui.mopen.delete(id); else ui.mopen.add(id);
         const ex = S.find(S.find(S.state.routine.days, btn.closest('[data-day]').dataset.day).exercises, id);
         btn.closest('[data-mbox]').innerHTML = muscleBox(ex);
+        break;
+      }
+      case 'split-routine': {
+        const el = document.getElementById('split-date');
+        const date = el && el.value;
+        if (!date) break;
+        if (!confirm(`¿Las sesiones de antes del ${fmtShort(date)} son de tu rutina anterior?\n\nSe guarda una copia automática antes. Se puede ver en «Mis rutinas».`)) break;
+        const r = S.splitRoutineAt(date);
+        toast(r ? `Listo: ${r.before} sesión(es) quedaron con tu rutina anterior` : 'No hay sesiones antes de esa fecha');
+        render();
         break;
       }
       case 'recover-routine-info': {
