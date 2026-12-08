@@ -1713,14 +1713,31 @@
   /** Copias automáticas que la app guardó antes de reemplazar datos, con botón para volver a cada una. */
   function backupsCard() {
     const list = S.listBackups().filter((b) => b.mine);
-    if (!list.length) return '';
+    const daily = S.listDaily().filter((b) => b.mine);
+    const inCloud = window.Cloud && Cloud.user;
+    if (!list.length && !daily.length && !inCloud) return '';
+    if (inCloud && !ui.cloudCopies) {                  // se piden una vez al abrir Opciones
+      ui.cloudCopies = 'cargando';
+      Cloud.listBackups().then((l) => { ui.cloudCopies = l; if (ui.tab === 'data') render(); },
+        () => { ui.cloudCopies = 'error'; if (ui.tab === 'data') render(); });
+    }
+    const cc = ui.cloudCopies;
+    const cloudList = !inCloud ? ''
+      : cc === 'cargando' ? '<p class="muted">Buscando copias en la nube…</p>'
+      : cc === 'error' || Cloud.backupError === 'permiso' ? '<p class="muted">No se pudieron leer las copias de la nube (revisá las reglas de Firebase para la colección «backups»).</p>'
+      : !cc.length ? '<p class="muted">Todavía no hay copias en la nube: se hace una por semana.</p>'
+      : cc.map((b) => `<button class="block" data-act="restore-cloud" data-id="${esc(b.id)}">Recuperar ${esc(copyName(b.at))}
+          <small class="muted btn-sub">${Number(b.sessions) || 0} sesión(es) · copia semanal en la nube</small></button>`).join('');
+    const btn = (act, b, why) => `
+          <button class="block" data-act="${act}" data-at="${b.at}">Recuperar ${esc(copyName(b.at))}
+            <small class="muted btn-sub">${b.sessions} sesión(es) · ${b.days} día(s) de rutina${why ? ' · ' + why : ''}</small></button>`;
     return `
       <div class="card stack">
         <h2>Copias automáticas</h2>
-        <p class="muted">La app guarda lo que tenías antes de reemplazar tus datos. Recuperar una copia reemplaza lo de ahora, que a su vez queda como copia.</p>
-        ${list.map((b) => `
-          <button class="block" data-act="restore-backup" data-at="${b.at}">Recuperar ${esc(copyName(b.at))}
-            <small class="muted btn-sub">${b.sessions} sesión(es) · ${b.days} día(s) de rutina${BACKUP_WHY[b.reason] ? ' · ' + BACKUP_WHY[b.reason] : ''}</small></button>`).join('')}
+        <p class="muted">La app guarda lo que tenías antes de reemplazar tus datos, una copia por día (las últimas 7) y una por semana en la nube (las últimas 8). Recuperar una copia reemplaza lo de ahora, que a su vez queda como copia.</p>
+        ${list.map((b) => btn('restore-backup', b, BACKUP_WHY[b.reason])).join('')}
+        ${daily.length ? '<h3>Diarias</h3>' + daily.map((b) => btn('restore-daily', b, 'copia diaria')).join('') : ''}
+        ${inCloud ? '<h3>En la nube</h3>' + cloudList : ''}
       </div>`;
   }
 
@@ -1822,7 +1839,7 @@ Si entendiste, pedime la rutina.`;
     if (gated()) { $view.innerHTML = viewLogin(); return; }
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === ui.tab));
     const y = $view.scrollTop;
-    $view.innerHTML = views[ui.tab]();
+    $view.innerHTML = updateBar() + views[ui.tab]();
     if (ui.tab === 'progress') {
       drawChart(); drawSvgCharts();
       $view.scrollTop = y;   // Safari sube la página mientras los gráficos están vacíos
@@ -1830,6 +1847,37 @@ Si entendiste, pedime la rutina.`;
     restSync();
     if (opening) { opening = false; toPending(); }
   }
+
+  /* ---------- actualización automática ----------
+     En el iPhone la app instalada puede quedar abierta días sin recargarse, y una versión vieja seguía
+     usándose hasta cerrarla del todo. Ahora, cada vez que vuelve a primer plano, se fija si hay versión
+     nueva (el nombre de la caché en sw.js). Si la hay y no hay una sesión en curso, se recarga sola; si
+     estás entrenando, aparece un aviso con «Actualizar» (lo cargado ya está guardado). */
+  let runningVersion = null, updateReady = false;
+  const versionOf = () => fetch('sw.js', { cache: 'no-store' }).then((r) => r.text())
+    .then((t) => { const m = /const CACHE = '([^']+)'/.exec(t); return m ? m[1] : null; });
+  function updateBar() {
+    return updateReady ? '<div class="note revisar"><b>Hay una versión nueva de la app.</b> Lo que cargaste ya está guardado.'
+      + '<button class="block" style="margin-top:8px" data-act="app-update">Actualizar ahora</button></div>' : '';
+  }
+  function checkUpdate() {
+    if (!location.protocol.startsWith('http')) return;
+    versionOf().then((v) => {
+      if (!v) return;
+      if (!runningVersion) { runningVersion = v; return; }
+      if (v === runningVersion) return;
+      if (navigator.serviceWorker) navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
+      const busy = S.state.sessions.some((x) => !x.finished) || ui.editId
+        || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+      if (!busy) { location.reload(); return; }
+      if (!updateReady) { updateReady = true; render(); }
+    }).catch(() => { /* sin red: se prueba la próxima vez */ });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    checkUpdate();
+    S.dailyBackup();
+  });
 
   /** Indicador chico arriba a la derecha con el estado de la sincronización. */
   function updateSyncBadge() {
@@ -1842,6 +1890,7 @@ Si entendiste, pedime la rutina.`;
 
   function go(tab) {
     if (tab !== 'train') ui.editId = null;   // salir de Entrenar cierra la edición
+    if (tab === 'data' && ui.tab !== 'data') ui.cloudCopies = null;   // al entrar a Opciones se vuelven a pedir
     ui.tab = tab; ui.sel = null;
     render();
     $view.classList.remove('enter'); void $view.offsetWidth; $view.classList.add('enter');
@@ -2363,6 +2412,22 @@ Si entendiste, pedime la rutina.`;
         }
         break;
       }
+      case 'app-update': location.reload(); break;
+      case 'restore-daily': {
+        const at = Number(btn.dataset.at);
+        const b = S.listDaily().find((x) => x.at === at);
+        if (b && confirm(`¿Recuperar la ${copyName(at)}?\n\nTiene ${b.sessions} sesión(es). Lo que tenés ahora queda guardado como copia.`)) {
+          if (S.restoreDaily(at)) { toast('Copia recuperada ✓'); go('history'); } else alert('No se pudo recuperar esa copia.');
+        }
+        break;
+      }
+      case 'restore-cloud': {
+        const b = Array.isArray(ui.cloudCopies) && ui.cloudCopies.find((x) => x.id === btn.dataset.id);
+        if (!b || !confirm(`¿Recuperar la ${copyName(b.at)} de la nube?\n\nTiene ${Number(b.sessions) || 0} sesión(es). Lo que tenés ahora queda guardado como copia.`)) break;
+        Cloud.restoreBackup(b.id).then((ok) => { if (ok) { toast('Copia recuperada ✓'); go('history'); } else alert('No se pudo recuperar esa copia.'); },
+          () => alert('No se pudo leer esa copia de la nube.'));
+        break;
+      }
       case 'import-routine-file': document.getElementById('file-routine').click(); break;
       case 'toggle-paste': ui.pasteOpen = !ui.pasteOpen; render(); break;
       case 'copy-ai-prompt': copyText(aiPromptNew(), 'Instrucciones copiadas. Pegalas en tu IA y adjuntá tu rutina.'); break;
@@ -2726,6 +2791,7 @@ Si entendiste, pedime la rutina.`;
 
   S.init()
     .then(() => (window.Cloud ? Cloud.init() : null))
+    .then(() => { S.dailyBackup(); checkUpdate(); })
     .then(render)
     .catch((err) => {
       $view.innerHTML = `<p class="empty">Error al iniciar: ${esc(err.message)}</p>`;
