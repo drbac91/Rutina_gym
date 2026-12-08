@@ -172,9 +172,9 @@
     return S.state.sessions.find((s) => !s.finished) || null;
   }
 
-  /** Día sugerido: el siguiente al de la última sesión terminada. */
   /** Día sugerido: el que hace más tiempo que no se hace (uno que nunca se hizo va primero, en el orden
-   *  de la rutina). Con una rotación normal coincide con "el siguiente"; si se saltea un día, lo propone. */
+   *  de la rutina). Con una rotación normal coincide con "el siguiente"; si se saltea un día, lo propone.
+   *  Los complementos (ejercicios recuperados de otro día) no cuentan como haber hecho ese día. */
   function suggestedDayId(stats) {
     const days = S.state.routine.days.filter((d) => d.exercises.length);
     if (!days.length) return S.state.routine.days[0] && S.state.routine.days[0].id;
