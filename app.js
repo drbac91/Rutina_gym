@@ -1221,13 +1221,18 @@
     }).join(' · ')}</p>` : '';
     // Complementos que perdieron la marca (subida de una versión vieja): se pueden recuperar de una copia.
     const lost = S.lostExtras();
+    // Rutina anterior y "con qué rutina se hizo cada sesión" borrados por la misma subida: también desde una copia.
+    const ri = S.lostRoutineInfo();
+    const riTxt = ri ? `
+        <div class="note revisar"><b>Se perdió de qué rutina es cada sesión</b>${ri.saved ? ` (y ${ri.saved} rutina(s) de «Mis rutinas»)` : ''}: las sesiones de tu rutina anterior se miden con la actual y esos ciclos figuran incompletos. Se puede recuperar de una copia de este teléfono.
+          <button class="block" style="margin-top:8px" data-act="recover-routine-info">Recuperar de la copia</button></div>` : '';
     const lostTxt = lost.length ? `
         <div class="note revisar"><b>${lost.length} complemento(s) perdieron la marca</b> y cuentan como días repetidos, por eso hay ciclos incompletos: ${lost.map((x) => `${esc(x.dayName || 'Sesión')} del ${esc(fmtShort(x.date))}`).join(', ')}.
           <button class="block" style="margin-top:8px" data-act="recover-extras">Volver a marcarlos como complemento</button></div>` : '';
     return `
       <div class="card">
         <h2>Ciclos</h2>
-        ${lostTxt}${missing}${behindTxt}${perDay}
+        ${riTxt}${lostTxt}${missing}${behindTxt}${perDay}
         <p class="muted">Un ciclo es una vuelta por todos los días de tu rutina${c.total ? ` (${c.total})` : ''}, en cualquier orden. Si repetís un día antes de hacerlos todos, ese ciclo se cierra como incompleto.</p>
       </div>`;
   }
@@ -2276,6 +2281,12 @@ Si entendiste, pedime la rutina.`;
         if (ui.mopen.has(id)) ui.mopen.delete(id); else ui.mopen.add(id);
         const ex = S.find(S.find(S.state.routine.days, btn.closest('[data-day]').dataset.day).exercises, id);
         btn.closest('[data-mbox]').innerHTML = muscleBox(ex);
+        break;
+      }
+      case 'recover-routine-info': {
+        const r = S.recoverRoutineInfo();
+        toast(r ? `Listo: ${r.sessions} sesión(es) vuelven a saber su rutina${r.saved ? ` y volvieron ${r.saved} rutina(s) a «Mis rutinas»` : ''}` : 'No había nada para recuperar');
+        render();
         break;
       }
       case 'recover-extras': {
