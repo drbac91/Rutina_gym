@@ -1219,10 +1219,15 @@
       const n = stats[d.id].recent;
       return `${esc(d.name)} <b class="${n ? '' : 'warn-txt'}">×${n}</b>`;
     }).join(' · ')}</p>` : '';
+    // Complementos que perdieron la marca (subida de una versión vieja): se pueden recuperar de una copia.
+    const lost = S.lostExtras();
+    const lostTxt = lost.length ? `
+        <div class="note revisar"><b>${lost.length} complemento(s) perdieron la marca</b> y cuentan como días repetidos, por eso hay ciclos incompletos: ${lost.map((x) => `${esc(x.dayName || 'Sesión')} del ${esc(fmtShort(x.date))}`).join(', ')}.
+          <button class="block" style="margin-top:8px" data-act="recover-extras">Volver a marcarlos como complemento</button></div>` : '';
     return `
       <div class="card">
         <h2>Ciclos</h2>
-        ${missing}${behindTxt}${perDay}
+        ${lostTxt}${missing}${behindTxt}${perDay}
         <p class="muted">Un ciclo es una vuelta por todos los días de tu rutina${c.total ? ` (${c.total})` : ''}, en cualquier orden. Si repetís un día antes de hacerlos todos, ese ciclo se cierra como incompleto.</p>
       </div>`;
   }
@@ -2271,6 +2276,12 @@ Si entendiste, pedime la rutina.`;
         if (ui.mopen.has(id)) ui.mopen.delete(id); else ui.mopen.add(id);
         const ex = S.find(S.find(S.state.routine.days, btn.closest('[data-day]').dataset.day).exercises, id);
         btn.closest('[data-mbox]').innerHTML = muscleBox(ex);
+        break;
+      }
+      case 'recover-extras': {
+        const n = S.recoverExtras();
+        toast(n ? `Listo: ${n} sesión(es) vuelven a ser complemento` : 'No había nada para recuperar');
+        render();
         break;
       }
       case 'muscle-back': {                          // reemplazar "Espalda" por la sugerencia de la base
