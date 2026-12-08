@@ -442,13 +442,29 @@
     let owner = null;
     try { owner = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
     const list = readBackups();
-    const snap = JSON.stringify(state);
-    if (list[0] && JSON.stringify(list[0].state) === snap) return;   // igual a la última copia: no se repite
+    const snap = JSON.stringify(state), sig = contentSig(state);
+    if (list.some((b) => contentSig(b.state) === sig)) return;   // ya hay una copia con lo mismo: no se repite
     list.unshift({ at: Date.now(), reason: reason || '', owner, state: JSON.parse(snap) });
-    // Si no entran todas, se guardan menos (se descartan las más viejas).
-    for (let n = Math.min(list.length, MAX_BACKUPS); n > 0; n--) {
-      try { localStorage.setItem(BACKUP_KEY, JSON.stringify(list.slice(0, n))); return; } catch (e) { /* probar con menos */ }
+    // Las MAX_BACKUPS más nuevas + una de resguardo: la más nueva que tenga al menos ANCHOR_DAYS días (o, si no hay,
+    // la más vieja). Así varias copias seguidas (ej. al recuperar datos) no descartan la de antes de un problema.
+    const old = list.slice(MAX_BACKUPS), limit = Date.now() - ANCHOR_DAYS * 864e5;
+    const anchor = old.find((b) => (b.at || 0) <= limit) || old[old.length - 1];
+    const keep = list.slice(0, MAX_BACKUPS).concat(anchor ? [anchor] : []);
+    // Si no entran todas, se guardan menos (se descartan las más nuevas de la lista, nunca la de resguardo primero).
+    for (let n = keep.length; n > 0; n--) {
+      try { localStorage.setItem(BACKUP_KEY, JSON.stringify(keep.slice(0, n))); return; } catch (e) { /* probar con menos */ }
     }
+  }
+  const ANCHOR_DAYS = 7;
+  /** Huella del CONTENIDO de un estado (sin marcas de tiempo de sincronización): dos copias con la misma huella
+   *  tienen los mismos datos. */
+  function contentSig(st) {
+    if (!st) return '';
+    const txt = JSON.stringify({ ...st, routineUpdatedAt: 0,
+      sessions: (Array.isArray(st.sessions) ? st.sessions : []).map((x) => (x ? { ...x, updatedAt: 0 } : x)) });
+    let h = 5381;
+    for (let i = 0; i < txt.length; i++) h = ((h << 5) + h + txt.charCodeAt(i)) | 0;
+    return txt.length + ':' + h;
   }
 
   /* Copias diarias: una por día (la primera vez que se abre la app ese día), las últimas 7. Van aparte
@@ -462,7 +478,7 @@
   function dailyBackup() {
     if (!state || !state.sessions.some((s) => s.finished)) return;
     const day = todayStr(), list = readDaily();
-    if (list[0] && list[0].day === day) return;
+    if (list[0] && (list[0].day === day || contentSig(list[0].state) === contentSig(state))) return;   // ya hay de hoy, o nada cambió
     let owner = null;
     try { owner = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
     list.unshift({ at: Date.now(), day, reason: 'diaria', owner, state: JSON.parse(JSON.stringify(state)) });
@@ -471,7 +487,7 @@
     }
   }
   const summary = (b, cur) => ({
-    at: b.at, reason: b.reason, mine: !b.owner || b.owner === cur,
+    at: b.at, reason: b.reason, mine: !b.owner || b.owner === cur, sig: contentSig(b.state),
     sessions: Array.isArray(b.state.sessions) ? b.state.sessions.filter((s) => s && s.finished !== false).length : 0,
     days: b.state.routine && Array.isArray(b.state.routine.days) ? b.state.routine.days.length : 0,
   });
@@ -625,7 +641,7 @@
     let cur = null;
     try { cur = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
     return readBackups().map((b) => ({
-      at: b.at, reason: b.reason, mine: !b.owner || b.owner === cur,
+      at: b.at, reason: b.reason, mine: !b.owner || b.owner === cur, sig: contentSig(b.state),
       sessions: Array.isArray(b.state.sessions) ? b.state.sessions.filter((s) => s && s.finished !== false).length : 0,
       days: b.state.routine && Array.isArray(b.state.routine.days) ? b.state.routine.days.length : 0,
     }));
@@ -2106,7 +2122,7 @@
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,
-    backup, listBackups, restoreBackup, restoreState, dailyBackup, listDaily, restoreDaily, lostExtras, recoverExtras, lostRoutineInfo: () => lostRoutineInfo(false), recoverRoutineInfo, routineSplitSuggestion, splitRoutineAt, fillEffort, fillRoutineGaps, allowBulk, takeBulkOk, setRoutine, upsertSession, removeSession, resetToSeed,
+    backup, listBackups, restoreBackup, restoreState, dailyBackup, listDaily, restoreDaily, lostExtras, recoverExtras, currentSig: () => contentSig(state), lostRoutineInfo: () => lostRoutineInfo(false), recoverRoutineInfo, routineSplitSuggestion, splitRoutineAt, fillEffort, fillRoutineGaps, allowBulk, takeBulkOk, setRoutine, upsertSession, removeSession, resetToSeed,
     swapExercise, parseRoutineImport, replaceRoutine, savedRoutines, useSavedRoutine, deleteSavedRoutine,
     /** Forma normalizada (para que cloud.js compare CONTENIDO, sin importar orden ni campos vacíos). */
     canonSession: (x) => { const { updatedAt, ...rest } = normSession(x); return rest; },

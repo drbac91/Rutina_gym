@@ -1732,42 +1732,44 @@
       </div>`;
   }
 
-  const BACKUP_WHY = {
-    import: 'antes de restaurar un backup', rutina: 'antes de cambiar la rutina', 'reset-routine': 'antes de volver a la rutina de ejemplo',
-    'borrar rutina': 'antes de borrar una rutina guardada', cuenta: 'antes de entrar con otra cuenta', nube: 'antes de usar la rutina de la nube', recuperar: 'antes de recuperar otra copia',
-    'borrar sesión': 'antes de borrar una sesión', 'borrar día': 'antes de borrar un día', 'borrar ejercicio': 'antes de borrar un ejercicio', músculos: 'antes de revisar "Espalda" en la rutina', ajustes: 'antes de aplicar ajustes del profe',
+  /** "Volver a una fecha anterior": todas las copias (antes de un cambio, diarias y semanales de la nube) en una
+   *  sola lista de fechas. Una por día (la primera de ese día = cómo estaba al empezar), sin las iguales a lo de
+   *  ahora ni repetidas. Los detalles (motivo, sesiones, de dónde sale) quedan adentro. */
+  function restorePoints() {
+    const now = S.currentSig(), seen = new Set([now]), byDay = new Map();
+    const add = (p) => {
+      if (p.sig && seen.has(p.sig)) return;
+      if (p.sig) seen.add(p.sig);
+      const day = localDay(p.at);
+      const cur = byDay.get(day);
+      if (!cur || p.at < cur.at) byDay.set(day, { ...p, day });
+    };
+    S.listBackups().filter((b) => b.mine && b.at).forEach((b) => add({ at: b.at, sig: b.sig, act: 'restore-backup', key: b.at }));
+    S.listDaily().filter((b) => b.mine && b.at).forEach((b) => add({ at: b.at, sig: b.sig, act: 'restore-daily', key: b.at }));
+    if (Array.isArray(ui.cloudCopies)) ui.cloudCopies.forEach((b) => b.at && add({ at: b.at, act: 'restore-cloud', key: b.id }));
+    return [...byDay.values()].sort((a, b) => b.at - a.at).slice(0, 6);
+  }
+  const localDay = (at) => { const d = new Date(at), p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+  /** "Hoy", "Ayer", "lunes 1 dic". */
+  const dayLabel = (at) => {
+    const d = new Date(at), n = daysAgo(localDay(at));
+    return n <= 0 ? 'Hoy, más temprano' : n === 1 ? 'Ayer' : d.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'short' });
   };
-  /** "copia del 20 oct, 21:40" (las copias de versiones viejas no tienen fecha). */
-  const copyName = (at) => (at ? 'copia del ' + new Date(at).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'copia anterior');
 
-  /** Copias automáticas que la app guardó antes de reemplazar datos, con botón para volver a cada una. */
   function backupsCard() {
-    const list = S.listBackups().filter((b) => b.mine);
-    const daily = S.listDaily().filter((b) => b.mine);
     const inCloud = window.Cloud && Cloud.user;
-    if (!list.length && !daily.length && !inCloud) return '';
     if (inCloud && !ui.cloudCopies) {                  // se piden una vez al abrir Opciones
       ui.cloudCopies = 'cargando';
       Cloud.listBackups().then((l) => { ui.cloudCopies = l; if (ui.tab === 'data') render(); },
         () => { ui.cloudCopies = 'error'; if (ui.tab === 'data') render(); });
     }
-    const cc = ui.cloudCopies;
-    const cloudList = !inCloud ? ''
-      : cc === 'cargando' ? '<p class="muted">Buscando copias en la nube…</p>'
-      : cc === 'error' || Cloud.backupError === 'permiso' ? '<p class="muted">No se pudieron leer las copias de la nube (revisá las reglas de Firebase para la colección «backups»).</p>'
-      : !cc.length ? '<p class="muted">Todavía no hay copias en la nube: se hace una por semana.</p>'
-      : cc.map((b) => `<button class="block" data-act="restore-cloud" data-id="${esc(b.id)}">Recuperar ${esc(copyName(b.at))}
-          <small class="muted btn-sub">${Number(b.sessions) || 0} sesión(es) · copia semanal en la nube</small></button>`).join('');
-    const btn = (act, b, why) => `
-          <button class="block" data-act="${act}" data-at="${b.at}">Recuperar ${esc(copyName(b.at))}
-            <small class="muted btn-sub">${b.sessions} sesión(es) · ${b.days} día(s) de rutina${why ? ' · ' + why : ''}</small></button>`;
+    const pts = restorePoints();
+    if (!pts.length) return '';
     return `
       <div class="card stack">
-        <h2>Copias automáticas</h2>
-        <p class="muted">La app guarda lo que tenías antes de reemplazar tus datos, una copia por día (las últimas 7) y una por semana en la nube (las últimas 8). Recuperar una copia reemplaza lo de ahora, que a su vez queda como copia.</p>
-        ${list.map((b) => btn('restore-backup', b, BACKUP_WHY[b.reason])).join('')}
-        ${daily.length ? '<h3>Diarias</h3>' + daily.map((b) => btn('restore-daily', b, 'copia diaria')).join('') : ''}
-        ${inCloud ? '<h3>En la nube</h3>' + cloudList : ''}
+        <h2>Volver a una fecha anterior</h2>
+        <p class="muted">Si algo se borró o cambió por error, volvé a cómo estaba la app ese día. Lo de ahora queda guardado.</p>
+        ${pts.map((p) => `<button class="block" data-act="${p.act}" data-at="${esc(String(p.key))}" data-id="${esc(String(p.key))}" data-label="${esc(dayLabel(p.at))}">${esc(dayLabel(p.at))}</button>`).join('')}
       </div>`;
   }
 
@@ -2456,27 +2458,21 @@ Si entendiste, pedime la rutina.`;
       case 'prog-sec': ui.progSec = btn.dataset.sec; S.setPref('progSec', ui.progSec); render(); $view.scrollTop = 0; break;
       case 'import-json': document.getElementById('file').click(); break;
       case 'restore-backup': {
-        const at = Number(btn.dataset.at);
-        const b = S.listBackups().find((x) => x.at === at);
-        const now = S.state.sessions.filter((s) => s.finished).length;
-        if (b && confirm(`¿Recuperar la ${copyName(at)}?\n\nTiene ${b.sessions} sesión(es) y ${b.days} día(s) de rutina.\nLo que tenés ahora (${now} sesión(es)) queda guardado como copia.`)) {
-          if (S.restoreBackup(at)) { toast('Copia recuperada ✓'); go('history'); } else alert('No se pudo recuperar esa copia.');
+        if (confirm(`¿Volver a cómo estaba la app: ${btn.dataset.label.toLowerCase()}?\n\nLo de ahora queda guardado.`)) {
+          if (S.restoreBackup(Number(btn.dataset.at))) { toast('Listo ✓'); go('history'); } else alert('No se pudo volver a esa fecha.');
         }
         break;
       }
       case 'app-update': location.reload(); break;
       case 'restore-daily': {
-        const at = Number(btn.dataset.at);
-        const b = S.listDaily().find((x) => x.at === at);
-        if (b && confirm(`¿Recuperar la ${copyName(at)}?\n\nTiene ${b.sessions} sesión(es). Lo que tenés ahora queda guardado como copia.`)) {
-          if (S.restoreDaily(at)) { toast('Copia recuperada ✓'); go('history'); } else alert('No se pudo recuperar esa copia.');
+        if (confirm(`¿Volver a cómo estaba la app: ${btn.dataset.label.toLowerCase()}?\n\nLo de ahora queda guardado.`)) {
+          if (S.restoreDaily(Number(btn.dataset.at))) { toast('Listo ✓'); go('history'); } else alert('No se pudo volver a esa fecha.');
         }
         break;
       }
       case 'restore-cloud': {
-        const b = Array.isArray(ui.cloudCopies) && ui.cloudCopies.find((x) => x.id === btn.dataset.id);
-        if (!b || !confirm(`¿Recuperar la ${copyName(b.at)} de la nube?\n\nTiene ${Number(b.sessions) || 0} sesión(es). Lo que tenés ahora queda guardado como copia.`)) break;
-        Cloud.restoreBackup(b.id).then((ok) => { if (ok) { toast('Copia recuperada ✓'); go('history'); } else alert('No se pudo recuperar esa copia.'); },
+        if (!confirm(`¿Volver a cómo estaba la app: ${btn.dataset.label.toLowerCase()}?\n\nLo de ahora queda guardado.`)) break;
+        Cloud.restoreBackup(btn.dataset.id).then((ok) => { if (ok) { toast('Listo ✓'); go('history'); } else alert('No se pudo volver a esa fecha.'); },
           () => alert('No se pudo leer esa copia de la nube.'));
         break;
       }
