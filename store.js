@@ -1082,9 +1082,11 @@
   };
 
   /** Por cada día de la rutina: última vez que se hizo ({ date, order } u null) y cuántas veces en
-   *  los últimos `days` días. `order` = posición en el historial, para saber cuál se hizo antes. */
+   *  los últimos `days` días. `order` = posición en el historial, para saber cuál se hizo antes.
+   *  Los complementos no cuentan: recuperar un ejercicio de Día 2 el día de Día 4 no es "hacer Día 2"
+   *  (si contaran, Día 2 pasaría a ser el más reciente y el sugerido saltaría a otro día). */
   function dayStats(days) {
-    const fin = sortedSessions().filter((s) => s.finished), from = daysAgoStr(days || 28);
+    const fin = sortedSessions().filter((s) => s.finished && !s.extra), from = daysAgoStr(days || 28);
     const out = {};
     state.routine.days.forEach((d) => {
       let last = null, recent = 0;
