@@ -1713,18 +1713,14 @@
   /** Copias automáticas que la app guardó antes de reemplazar datos, con botón para volver a cada una. */
   function backupsCard() {
     const list = S.listBackups().filter((b) => b.mine);
+    if (!list.length) return '';
     return `
       <div class="card stack">
         <h2>Copias automáticas</h2>
-        <p class="muted">La app guarda lo que tenías antes de reemplazar tus datos. Recuperar una copia reemplaza lo de ahora, que a su vez queda como copia. «RIR, RPE, barra y bloques» completa solo lo que falte ahora y no cambia nada más.</p>
+        <p class="muted">La app guarda lo que tenías antes de reemplazar tus datos. Recuperar una copia reemplaza lo de ahora, que a su vez queda como copia.</p>
         ${list.map((b) => `
           <button class="block" data-act="restore-backup" data-at="${b.at}">Recuperar ${esc(copyName(b.at))}
-            <small class="muted btn-sub">${b.sessions} sesión(es) · ${b.days} día(s) de rutina${BACKUP_WHY[b.reason] ? ' · ' + BACKUP_WHY[b.reason] : ''}</small></button>
-          <button class="block quiet" data-act="restore-effort" data-at="${b.at}">RIR, RPE, barra y bloques de la ${esc(copyName(b.at))}</button>`).join('')}
-        <h2 style="margin-top:12px">RIR y RPE desde WhatsApp</h2>
-        <p class="muted">Pegá los mensajes que armó la app con «Compartir» (uno o varios días). Se completan solo los RIR y RPE que falten; nada se pisa. Si dice un rango («RIR 1–2»), queda aproximado: la primera serie lleva el mayor y la última el menor.</p>
-        <textarea id="wa-text" rows="6" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
-        <button class="block" data-act="recover-text">Completar desde el texto</button>
+            <small class="muted btn-sub">${b.sessions} sesión(es) · ${b.days} día(s) de rutina${BACKUP_WHY[b.reason] ? ' · ' + BACKUP_WHY[b.reason] : ''}</small></button>`).join('')}
       </div>`;
   }
 
@@ -2365,22 +2361,6 @@ Si entendiste, pedime la rutina.`;
         if (b && confirm(`¿Recuperar la ${copyName(at)}?\n\nTiene ${b.sessions} sesión(es) y ${b.days} día(s) de rutina.\nLo que tenés ahora (${now} sesión(es)) queda guardado como copia.`)) {
           if (S.restoreBackup(at)) { toast('Copia recuperada ✓'); go('history'); } else alert('No se pudo recuperar esa copia.');
         }
-        break;
-      }
-      case 'recover-text': {
-        const r = S.recoverFromText(document.getElementById('wa-text').value);
-        const miss = r.missing.length ? `\n\nNo encontré: ${r.missing.slice(0, 8).join(', ')}${r.missing.length > 8 ? '…' : ''}` : '';
-        alert((r.values ? `Listo: ${r.values} valor(es) de RIR/RPE en ${r.sessions} sesión(es)${r.approx ? ` (${r.approx} RIR aproximados por rango)` : ''}.` : 'No había RIR ni RPE que falten para esas sesiones.') + miss);
-        render();
-        break;
-      }
-      case 'restore-effort': {
-        const at = Number(btn.dataset.at);
-        if (!confirm(`¿Completar RIR, RPE, barra y bloques desde la ${copyName(at)}?\n\nRIR y RPE: solo los que faltan, en series con el mismo peso y reps. Barra y bloques: solo en ejercicios que ahora están sin ninguno. No se borra ni se cambia nada más.`)) break;
-        const r = S.recoverEffort(at);
-        if (!r) alert('No se pudo leer esa copia.');
-        else toast(r.values || r.equip ? `Listo: ${r.values} valor(es) de RIR/RPE en ${r.sessions} sesión(es)${r.equip ? ` y ${r.equip} ejercicio(s) con barra o bloques` : ''} ✓` : 'Esa copia no tiene nada que falte ahora');
-        render();
         break;
       }
       case 'import-routine-file': document.getElementById('file-routine').click(); break;
