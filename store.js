@@ -522,6 +522,50 @@
     return list.length;
   }
 
+  /** Lo que la subida de una versión vieja (anterior a "Mis rutinas", gym-v54) le pudo sacar a los datos y que
+   *  sirve para medir los ciclos: con qué rutina se hizo cada sesión (routineId), las rutinas guardadas
+   *  (routine.saved), cuál era la de antes (routine.legacy) y el id de la actual. Sin eso, las sesiones de una
+   *  rutina vieja de 3 días se miden con la actual de 4 y todos esos ciclos quedan incompletos.
+   *  Lo busca en las copias locales de esta cuenta (de la más nueva a la más vieja) y solo completa lo que falta.
+   *  Devuelve { sessions, saved, legacy, id } (cantidades / booleanos) o null si no hay nada que recuperar. */
+  function lostRoutineInfo(apply) {
+    let cur = null;
+    try { cur = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
+    const r = state.routine, out = { sessions: 0, saved: 0, legacy: false, id: false };
+    const sameDays = (a, b) => a.length === b.length && a.every((d) => b.some((x) => x && x.id === d.id));
+    const touched = new Set(), have = new Set((r.saved || []).map((x) => x.id));
+    let id = r.id || null, legacy = r.legacy || null;
+    const saved = (r.saved || []).slice();
+    [...readBackups(), ...readDaily()].sort((a, b) => (b.at || 0) - (a.at || 0)).forEach((b) => {
+      if (!summary(b, cur).mine) return;
+      const br = b.state.routine || {};
+      if (!id && br.id && Array.isArray(br.days) && sameDays(r.days, br.days)) { id = String(br.id); out.id = true; }
+      if (!legacy && br.legacy) { legacy = String(br.legacy); out.legacy = true; }
+      (Array.isArray(br.saved) ? br.saved : []).forEach((x) => {
+        if (!x || !x.id || have.has(x.id) || x.id === id || !Array.isArray(x.days)) return;
+        have.add(x.id); saved.push({ id: String(x.id), savedAt: Number(x.savedAt) || 0, days: normDays(x.days) }); out.saved++;
+      });
+      (Array.isArray(b.state.sessions) ? b.state.sessions : []).forEach((old) => {
+        if (!old || !old.routineId || touched.has(old.id)) return;
+        const s = find(state.sessions, old.id);
+        if (!s || s.routineId) return;
+        touched.add(s.id); out.sessions++;
+        if (apply) s.routineId = String(old.routineId);
+      });
+    });
+    if (!out.sessions && !out.saved && !out.legacy && !out.id) return null;
+    if (apply) {
+      const next = { days: r.days };
+      withOptional(next, 'id', id);
+      withOptional(next, 'legacy', legacy);
+      state.routine = withOptional(next, 'saved', saved.length ? saved : null);
+      allowBulk();                               // pedido a propósito: puede tocar muchas sesiones
+      commit();
+    }
+    return out;
+  }
+  const recoverRoutineInfo = () => lostRoutineInfo(true);
+
   /** Vuelve a un estado completo (copia de la nube). Lo de ahora queda como copia. */
   function restoreState(raw) {
     let next;
@@ -2020,7 +2064,7 @@
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,
-    backup, listBackups, restoreBackup, restoreState, dailyBackup, listDaily, restoreDaily, lostExtras, recoverExtras, fillEffort, fillRoutineGaps, allowBulk, takeBulkOk, setRoutine, upsertSession, removeSession, resetToSeed,
+    backup, listBackups, restoreBackup, restoreState, dailyBackup, listDaily, restoreDaily, lostExtras, recoverExtras, lostRoutineInfo: () => lostRoutineInfo(false), recoverRoutineInfo, fillEffort, fillRoutineGaps, allowBulk, takeBulkOk, setRoutine, upsertSession, removeSession, resetToSeed,
     swapExercise, parseRoutineImport, replaceRoutine, savedRoutines, useSavedRoutine, deleteSavedRoutine,
     /** Forma normalizada (para que cloud.js compare CONTENIDO, sin importar orden ni campos vacíos). */
     canonSession: (x) => { const { updatedAt, ...rest } = normSession(x); return rest; },
