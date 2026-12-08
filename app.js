@@ -1382,7 +1382,7 @@
       ${nameList()}
       ${pending ? `<div class="note revisar"><b>${pending} nota(s) para revisar.</b> Buscá las marcadas en amarillo.</div>` : ''}
       ${backBanner()}
-      ${missingBanner()}
+      ${equipmentBanner()}${missingBanner()}
       ${days.map((d, di) => dayCard(d, di, days.length)).join('')}
       <button class="block primary" data-act="add-day">+ Agregar día</button>`;
   }
@@ -1396,6 +1396,18 @@
       <div class="chips" style="margin-top:8px">${found.map((f) =>
         `<button class="chip" data-act="go-ex" data-day="${esc(f.d.id)}" data-id="${esc(f.x.id)}">${esc(f.d.name)} · ${esc(f.x.name)}</button>`).join('')}</div>
       ${fix ? `<button class="block" style="margin-top:8px" data-act="muscle-back-all">Usar la sugerencia en ${fix}</button>` : ''}</div>`;
+  }
+
+  /** Aviso: ejercicios que perdieron la barra o los bloques (por ejemplo al cargar la rutina con una IA). */
+  function equipmentBanner() {
+    const ok = S.getPref('equipOk') || [];
+    const gaps = S.equipmentGaps().filter((g) => !ok.includes(S.exKey(g.ex.name)));
+    if (!gaps.length) return '';
+    const what = (g) => (g.eq.usesBar ? 'barra' : 'bloques');
+    return `<div class="note revisar"><b>${gaps.length} ejercicio(s) perdieron su barra o bloques:</b>
+      ${gaps.map((g) => `${esc(g.ex.name)} (${what(g)})`).join(', ')}. Los que ya corregiste a mano no aparecen.
+      <button class="block" style="margin-top:8px" data-act="equip-fill-all">Recuperar barra y bloques</button>
+      <button class="block quiet" data-act="equip-ok">Están bien así, no avisar más</button></div>`;
   }
 
   /** Aviso de arriba: ejercicios sin músculos. Los que el nombre reconoce se completan con un toque; el resto, a mano. */
@@ -2219,6 +2231,18 @@ Si entendiste, pedime la rutina.`;
         S.backup('músculos');
         todo.forEach((x) => { x.muscles = S.backReplacement(x); });
         S.commit(); toast(`Listo: ${todo.length} ejercicio(s) actualizados ✓`); render();
+        break;
+      }
+      case 'equip-ok': {                             // los de este aviso quedan como están
+        const ok = new Set(S.getPref('equipOk') || []);
+        S.equipmentGaps().forEach((g) => ok.add(S.exKey(g.ex.name)));
+        S.setPref('equipOk', [...ok]); render();
+        break;
+      }
+      case 'equip-fill-all': {                       // solo los que están sin barra ni bloques; no hace copia nueva
+        const ok = S.getPref('equipOk') || [];
+        const n = S.fillEquipment((ex) => !ok.includes(S.exKey(ex.name)));
+        toast(n ? `Listo: ${n} ejercicio(s) con su barra o bloques ✓` : 'No había nada para recuperar'); render();
         break;
       }
       case 'muscle-fill-all': {                      // completa los que no tienen músculos; no toca los cargados

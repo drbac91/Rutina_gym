@@ -1711,8 +1711,53 @@
       return Object.assign({}, d, { id: same.id });
     });
     const routine = normalize({ routine: { days: withIds } }).routine;
+    keepEquipment(routine.days);               // barra / bloques de los ejercicios que ya existían, como los tenías
     fillMuscles(routine.days);                 // los que no traen músculos (o traen nombres que no se reconocen)
     return routine;
+  }
+
+  /** Barra / bloques que corresponden a un ejercicio por su nombre, según lo que ya configuraste: primero la
+   *  rutina actual, después "Mis rutinas" (la más nueva primero) y, si no, la última sesión en que lo hiciste.
+   *  null si no hay nada con barra ni bloques. `skip`: ejercicio que no cuenta (el mismo que se busca). */
+  function knownEquipment(name, skip) {
+    const key = exKey(name);
+    const routines = [state.routine, ...(state.routine.saved || []).slice().sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))];
+    for (const r of routines) {
+      for (const d of r.days || []) {
+        const e = (d.exercises || []).find((x) => x !== skip && exKey(x.name) === key && (x.usesBar || x.usesBricks));
+        if (e) return { usesBar: !!e.usesBar, usesBricks: !e.usesBar && !!e.usesBricks };
+      }
+    }
+    const list = sortedSessions().reverse();
+    for (const ses of list) {
+      if (!ses.finished) continue;
+      const e = ses.exercises.find((x) => exKey(x.name) === key);
+      if (e) return e.usesBar || e.usesBricks ? { usesBar: !!e.usesBar, usesBricks: !e.usesBar && !!e.usesBricks } : null;
+    }
+    return null;
+  }
+
+  /** Al cargar una rutina: los ejercicios que ya tenías conservan su barra / bloques (la IA no los conoce). */
+  function keepEquipment(days) {
+    (days || []).forEach((d) => d.exercises.forEach((e) => {
+      const k = knownEquipment(e.name, e);
+      if (k) { e.usesBar = k.usesBar; e.usesBricks = k.usesBricks; }
+    }));
+  }
+
+  /** Ejercicios de la rutina actual sin barra ni bloques que antes sí los tenían (en otra rutina o en tus
+   *  sesiones): [{ day, ex, eq }]. Solo mira los que están "sin nada", así no pisa lo que cambiaste a mano. */
+  const equipmentGaps = () => state.routine.days.flatMap((d) => d.exercises
+    .filter((e) => !e.usesBar && !e.usesBricks)
+    .map((e) => ({ day: d, ex: e, eq: knownEquipment(e.name, e) }))
+    .filter((x) => x.eq));
+
+  /** Recupera barra / bloques de esos ejercicios. Sin copia nueva (no descarta la más vieja). Devuelve cuántos. */
+  function fillEquipment(only) {
+    const gaps = equipmentGaps().filter((g) => !only || only(g.ex));
+    gaps.forEach((g) => { g.ex.usesBar = g.eq.usesBar; g.ex.usesBricks = g.eq.usesBricks; });
+    if (gaps.length) commit();
+    return gaps.length;
   }
 
   /** Completa los músculos de los ejercicios que no tienen ninguno, con la sugerencia por nombre (muscles.js).
@@ -1821,7 +1866,7 @@
     claimTab, isActive: () => active,
     sessions: sortedSessions,
     find,
-    suggestMuscles, backReplacement, hasLegacyMuscle, fillMuscles, missingMuscles,
+    suggestMuscles, backReplacement, hasLegacyMuscle, fillMuscles, missingMuscles, equipmentGaps, fillEquipment,
     addDay, deleteDay, reinsertDay, moveDay,
     addExercise, deleteExercise, reinsertExercise, moveExercise, moveExerciseTo, moveExerciseToDay,
     exKey, joinExercises, splitExercise, aliasesOf, normAliases,
