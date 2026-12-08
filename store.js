@@ -1509,8 +1509,11 @@
   /** El 3.er grupo aparece solo si sus series como músculo PRINCIPAL llegan a esta fracción del 1.º
    *  (así no entra un músculo que solo suma como secundario, como Hombros en los remos). */
   const DAY_THIRD_MIN = 0.35;
-  /** Si el tren superior y el inferior tienen cada uno al menos esta parte de las series principales, es "Cuerpo completo". */
+  /** "Cuerpo completo": el tren superior y el inferior tienen cada uno al menos esta parte de las series principales,
+   *  Y hay empuje (pecho, hombros, tríceps) y tirón (espalda, bíceps, trapecios), cada uno con al menos esta parte de las
+   *  series del día (secundario = medio). Así piernas + espalda sin empuje no es cuerpo completo. */
   const DAY_FULL_MIN = 0.15;
+  const PUSH = new Set(['Pecho', 'Hombros', 'Tr\u00edceps']), PULL = new Set(['Espalda', 'B\u00edceps', 'Trapecios']);
   const UPPER = new Set(['Pecho', 'Espalda', 'Hombros', 'B\u00edceps', 'Tr\u00edceps', 'Trapecios', 'Antebrazos']);
   const LOWER = new Set(['Cu\u00e1driceps', 'Isquiotibiales', 'Gl\u00fateos', 'Pantorrillas', 'Aductores', 'Abductores']);
 
@@ -1519,12 +1522,15 @@
    *  Devuelve { groups: ['Pecho', …] (2 o 3), full: bool } o null si ningún ejercicio tiene músculos. */
   function dayMuscles(day) {
     const tot = new Map(), pri = new Map(), first = new Map();
+    let sets = 0, push = 0, pull = 0;
     (day && day.exercises || []).forEach((e, i) => {
       const mu = e.muscles || suggestMuscles(e.name);
       if (!mu) return;
       const g = (m) => DAY_GROUP[m] || m, w = new Map();
       mu.secondary.forEach((m) => w.set(g(m), Math.max(w.get(g(m)) || 0, SECONDARY_MUSCLE_FACTOR)));
       mu.primary.forEach((m) => w.set(g(m), 1));
+      const part = (set) => Math.max(0, ...[...w].filter(([k]) => set.has(k)).map(([, f]) => f));
+      sets += e.sets; push += part(PUSH) * e.sets; pull += part(PULL) * e.sets;
       w.forEach((f, k) => {
         tot.set(k, (tot.get(k) || 0) + f * e.sets);
         if (!first.has(k)) first.set(k, i);
@@ -1536,7 +1542,8 @@
       .sort((a, b) => b.v - a.v || b.p - a.p || first.get(a.m) - first.get(b.m));   // empate: el que aparece antes en el día
     let up = 0, lo = 0;
     list.forEach((x) => { if (UPPER.has(x.m)) up += x.p; else if (LOWER.has(x.m)) lo += x.p; });
-    const full = up + lo > 0 && Math.min(up, lo) / (up + lo) >= DAY_FULL_MIN;
+    const full = up + lo > 0 && Math.min(up, lo) / (up + lo) >= DAY_FULL_MIN
+      && push >= DAY_FULL_MIN * sets && pull >= DAY_FULL_MIN * sets;
     const groups = list.slice(0, 2).map((x) => x.m);
     if (list[2] && list[2].p >= DAY_THIRD_MIN * list[0].v) groups.push(list[2].m);
     return { groups, full };
