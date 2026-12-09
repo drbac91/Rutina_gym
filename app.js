@@ -1778,11 +1778,14 @@
   const AI_RULES = `Reglas:
 1. Devolvé SOLO un bloque de código con el resultado, sin texto adentro ni comentarios.
 2. Respetá la rutina tal cual: mismos días, ejercicios, orden, series y repeticiones. No inventes ni agregues nada. Si algo no se lee o es ambiguo, ponelo en "notes" del ejercicio.
-3. Cada ejercicio: "name", "sets" (número), "reps" (texto, ej. "8-12" o "10"), "targetWeight" (kg como número, o null si no figura), "notes" (técnica, descanso, tempo, RIR o lo que diga la rutina).
-4. "muscles": "primary" y "secondary", usando solo estos nombres: ${S.MUSCLES.join(', ')}.
-5. "usesBar": true si se hace con barra y discos. Superseries o biseries: misma letra en "group" (ej. "A") en ejercicios seguidos.
-6. Ejemplo del formato:
-{"routine":{"days":[{"name":"Día 1 · Pecho y tríceps","exercises":[{"name":"Press de banca","sets":4,"reps":"8-10","targetWeight":null,"notes":"","usesBar":true,"muscles":{"primary":["Pecho"],"secondary":["Tríceps","Hombros"]}}]}]}}`;
+3. Cada ejercicio: "name", "sets" (número), "reps" (texto), "targetWeight" (kg como número, o null si no figura), "notes" (técnica, descanso, tempo, RIR o lo que diga la rutina).
+4. "reps" es texto libre: "10" = fijas, "12-15" = rango, "30 s" o "1 min" = tiempo.
+5. "muscles": "primary" y "secondary", usando solo estos nombres: ${S.MUSCLES.join(', ')}.
+6. "usesBar": true si se hace con barra y discos (se cargan discos por lado). "usesBricks": true si es una máquina con bloques. Nunca los dos en el mismo ejercicio; si no es ninguno, no los pongas.
+7. DROP SET: en "reps" poné dos números iguales separados por guion: "10-10" = 10 reps con un peso y, sin descansar, otras 10 con menos peso. Si la rutina dice "10+10", escribilo "10-10". Un rango con números distintos ("10-12") es un rango normal, no un drop set. Si las dos partes tienen distintas reps (12 y después 8), poné "12-8" y "Drop set" en "notes". La palabra "drop" en "notes" siempre marca drop set: no la uses en ejercicios que no lo son.
+8. SUPERSERIE (biserie, triserie): los ejercicios van seguidos en la lista del día y todos llevan el mismo "group" (ej. "ss1"); otra superserie del mismo día usa otra marca ("ss2"). Sin "group" el ejercicio va solo. Una superserie necesita 2 o más ejercicios; comparten la cantidad de series y no llevan drop set.
+9. Ejemplo del formato:
+{"routine":{"days":[{"name":"Día 1 · Pecho y tríceps","exercises":[{"name":"Press de banca","sets":4,"reps":"8-10","targetWeight":null,"notes":"","usesBar":true,"muscles":{"primary":["Pecho"],"secondary":["Tríceps","Hombros"]}},{"name":"Extensión de tríceps en polea","sets":3,"reps":"10-10","targetWeight":null,"notes":"Drop set","usesBricks":true,"muscles":{"primary":["Tríceps"],"secondary":[]}},{"name":"Plancha","sets":3,"reps":"30 s","targetWeight":null,"notes":"","group":"ss1","muscles":{"primary":["Core"],"secondary":[]}},{"name":"Elevación de piernas","sets":3,"reps":"12","targetWeight":null,"notes":"","group":"ss1","muscles":{"primary":["Core"],"secondary":[]}}]}]}}`;
   const aiPromptNew = () => `Te voy a pasar mi rutina de gimnasio (archivo, foto o texto). Pasala al formato de mi app «Rutina Gym».
 ${AI_RULES}
 Si entendiste, pedime la rutina.`;
