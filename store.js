@@ -131,12 +131,46 @@
   /** Músculos de un ejercicio: { primary:[], secondary:[] } o null si no tiene.
    *  Solo nombres de la lista MUSCLES (o los viejos de LEGACY_MUSCLES); un músculo no puede ser principal y secundario a la vez. */
   function normMuscles(m) {
+    if (typeof m === 'string' || Array.isArray(m)) m = { primary: m };   // "Pecho, Tríceps" o ["Pecho"]: todo principal
     if (!m || typeof m !== 'object') return null;
-    const pick = (arr) => (Array.isArray(arr) ? arr : [])
-      .map((x) => String(x).normalize('NFC')).filter((x, i, a) => (MUSCLES.includes(x) || LEGACY_MUSCLES.includes(x)) && a.indexOf(x) === i);
+    const list = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[,;\/]| y /) : []);
+    const pick = (arr) => list(arr)
+      .map(canonMuscle).filter((x, i, a) => x && a.indexOf(x) === i);
     const primary = pick(m.primary);
     const secondary = pick(m.secondary).filter((x) => !primary.includes(x));
     return primary.length || secondary.length ? { primary, secondary } : null;
+  }
+
+  /** Nombre de músculo tal como lo escribe una persona o una IA ("biceps", "Deltoides", "Gemelos", "lats") → el de la lista.
+   *  '' si no se reconoce. "Espalda" sola sigue siendo la vieja (se revisa con su aviso). */
+  const plainKey = (x) => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const MUSCLE_SYNONYMS = {
+    'Pecho': ['pecho', 'pectoral', 'pectorales', 'pectoral mayor', 'chest', 'pecs'],
+    'Dorsales': ['dorsales', 'dorsal', 'dorsal ancho', 'dorsales anchos', 'lats', 'lat', 'latissimus'],
+    'Espalda media': ['espalda media', 'espalda alta', 'romboides', 'middle back', 'upper back'],
+    'Trapecios': ['trapecios', 'trapecio', 'traps', 'trapezius'],
+    'Lumbar': ['lumbar', 'lumbares', 'espalda baja', 'zona lumbar', 'erectores', 'erectores espinales', 'lower back'],
+    'Hombros': ['hombros', 'hombro', 'deltoides', 'deltoide', 'deltoides anterior', 'deltoides lateral', 'deltoides medio',
+      'deltoides posterior', 'deltoide posterior', 'deltoide anterior', 'deltoide lateral', 'shoulders', 'delts'],
+    'Bíceps': ['biceps', 'bicep', 'braquial', 'braquial anterior'],
+    'Tríceps': ['triceps', 'tricep'],
+    'Antebrazos': ['antebrazos', 'antebrazo', 'forearms', 'braquiorradial', 'agarre'],
+    'Core': ['core', 'abdominales', 'abdominal', 'abdomen', 'abs', 'oblicuos', 'oblicuo', 'recto abdominal', 'abdominals'],
+    'Cuádriceps': ['cuadriceps', 'cuadricep', 'cuads', 'quads', 'quadriceps'],
+    'Isquiotibiales': ['isquiotibiales', 'isquiotibial', 'isquios', 'femorales', 'femoral', 'hamstrings'],
+    'Glúteos': ['gluteos', 'gluteo', 'gluteo mayor', 'gluteo medio', 'glutes'],
+    'Aductores': ['aductores', 'aductor', 'adductors'],
+    'Abductores': ['abductores', 'abductor', 'abductors'],
+    'Pantorrillas': ['pantorrillas', 'pantorrilla', 'gemelos', 'gemelo', 'soleo', 'calves', 'calf'],
+    'Cuello': ['cuello', 'neck'],
+    'Espalda': ['espalda', 'back'],
+  };
+  const MUSCLE_BY_KEY = new Map();
+  Object.keys(MUSCLE_SYNONYMS).forEach((m) => MUSCLE_SYNONYMS[m].forEach((k) => MUSCLE_BY_KEY.set(k, m)));
+  function canonMuscle(x) {
+    const s = String(x == null ? '' : x).normalize('NFC').trim();
+    if (MUSCLES.includes(s) || LEGACY_MUSCLES.includes(s)) return s;
+    return MUSCLE_BY_KEY.get(plainKey(s)) || '';
   }
 
   /** Agrega un campo opcional SOLO si tiene valor (así los datos viejos y su huella
@@ -330,6 +364,7 @@
       // Sin lugar: lo actual vale más que las copias automáticas. Primero se deja solo la más nueva;
       // si tampoco alcanza, se sacan todas. Se reintenta en cada paso.
       try {
+        try { localStorage.removeItem(DAILY_KEY); localStorage.setItem(KEY, JSON.stringify(state)); if (ok) markWritten(); if (!silent && Store.onCommit) Store.onCommit(); return ok; } catch (e0) { /* sigue */ }
         const list = readBackups();
         if (!list.length) throw err;
         try {
@@ -411,13 +446,197 @@
     let owner = null;
     try { owner = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
     const list = readBackups();
-    const snap = JSON.stringify(state);
-    if (list[0] && JSON.stringify(list[0].state) === snap) return;   // igual a la última copia: no se repite
+    const snap = JSON.stringify(state), sig = contentSig(state);
+    if (list.some((b) => contentSig(b.state) === sig)) return;   // ya hay una copia con lo mismo: no se repite
     list.unshift({ at: Date.now(), reason: reason || '', owner, state: JSON.parse(snap) });
-    // Si no entran todas, se guardan menos (se descartan las más viejas).
-    for (let n = Math.min(list.length, MAX_BACKUPS); n > 0; n--) {
-      try { localStorage.setItem(BACKUP_KEY, JSON.stringify(list.slice(0, n))); return; } catch (e) { /* probar con menos */ }
+    // Las MAX_BACKUPS más nuevas + una de resguardo: la más nueva que tenga al menos ANCHOR_DAYS días (o, si no hay,
+    // la más vieja). Así varias copias seguidas (ej. al recuperar datos) no descartan la de antes de un problema.
+    const old = list.slice(MAX_BACKUPS), limit = Date.now() - ANCHOR_DAYS * 864e5;
+    const anchor = old.find((b) => (b.at || 0) <= limit) || old[old.length - 1];
+    const keep = list.slice(0, MAX_BACKUPS).concat(anchor ? [anchor] : []);
+    // Si no entran todas, se guardan menos (se descartan las más nuevas de la lista, nunca la de resguardo primero).
+    for (let n = keep.length; n > 0; n--) {
+      try { localStorage.setItem(BACKUP_KEY, JSON.stringify(keep.slice(0, n))); return; } catch (e) { /* probar con menos */ }
     }
+  }
+  const ANCHOR_DAYS = 7;
+  /** Huella del CONTENIDO de un estado (sin marcas de tiempo de sincronización): dos copias con la misma huella
+   *  tienen los mismos datos. */
+  function contentSig(st) {
+    if (!st) return '';
+    const txt = JSON.stringify({ ...st, routineUpdatedAt: 0,
+      sessions: (Array.isArray(st.sessions) ? st.sessions : []).map((x) => (x ? { ...x, updatedAt: 0 } : x)) });
+    let h = 5381;
+    for (let i = 0; i < txt.length; i++) h = ((h << 5) + h + txt.charCodeAt(i)) | 0;
+    return txt.length + ':' + h;
+  }
+
+  /* Copias diarias: una por día (la primera vez que se abre la app ese día), las últimas 7. Van aparte
+     de las 3 copias por acciones, así ninguna acción las descarta. */
+  const DAILY_KEY = 'gymapp.v1.daily';
+  const MAX_DAILY = 7;
+  function readDaily() {
+    try { const l = JSON.parse(localStorage.getItem(DAILY_KEY)); return Array.isArray(l) ? l.filter((b) => b && b.state) : []; }
+    catch (e) { return []; }
+  }
+  function dailyBackup() {
+    if (!state || !state.sessions.some((s) => s.finished)) return;
+    const day = todayStr(), list = readDaily();
+    if (list[0] && (list[0].day === day || contentSig(list[0].state) === contentSig(state))) return;   // ya hay de hoy, o nada cambió
+    let owner = null;
+    try { owner = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
+    list.unshift({ at: Date.now(), day, reason: 'diaria', owner, state: JSON.parse(JSON.stringify(state)) });
+    for (let n = Math.min(list.length, MAX_DAILY); n > 0; n--) {   // si no entran todas, menos (nunca a costa de los datos)
+      try { localStorage.setItem(DAILY_KEY, JSON.stringify(list.slice(0, n))); return; } catch (e) { /* probar con menos */ }
+    }
+  }
+  const summary = (b, cur) => ({
+    at: b.at, reason: b.reason, mine: !b.owner || b.owner === cur, sig: contentSig(b.state),
+    sessions: Array.isArray(b.state.sessions) ? b.state.sessions.filter((s) => s && s.finished !== false).length : 0,
+    days: b.state.routine && Array.isArray(b.state.routine.days) ? b.state.routine.days.length : 0,
+  });
+  const listDaily = () => {
+    let cur = null;
+    try { cur = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
+    return readDaily().map((b) => summary(b, cur));
+  };
+  /** Vuelve a una copia diaria (lo de ahora queda como copia). */
+  function restoreDaily(at) {
+    const b = readDaily().find((x) => x.at === at);
+    let cur = null;
+    try { cur = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
+    if (!b || !summary(b, cur).mine) return false;
+    const next = normalize(b.state);
+    allowBulk();
+    backup('recuperar');
+    state = next;
+    commit();
+    return true;
+  }
+
+  /** Sesiones que en alguna copia local (automática o diaria, de esta cuenta) estaban marcadas como complemento
+   *  y ahora no: la subida de un dispositivo con una versión anterior a los complementos (gym-v63) les sacó la
+   *  marca, y cada una repite un día y deja ciclos incompletos. [{ id, date, dayName }] */
+  function lostExtras() {
+    let cur = null;
+    try { cur = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
+    const out = new Map();
+    [...readBackups(), ...readDaily()].forEach((b) => {
+      if (!summary(b, cur).mine || !Array.isArray(b.state.sessions)) return;
+      b.state.sessions.forEach((old) => {
+        if (!old || old.extra !== true || out.has(old.id)) return;
+        const s = find(state.sessions, old.id);
+        if (s && s.finished && !s.extra) out.set(s.id, { id: s.id, date: s.date, dayName: s.dayName });
+      });
+    });
+    return [...out.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+  /** Vuelve a marcar como complemento las sesiones de lostExtras(). Solo cambia esa marca (no quita ejercicios).
+   *  Devuelve cuántas marcó. */
+  function recoverExtras() {
+    const list = lostExtras();
+    if (!list.length) return 0;
+    list.forEach((x) => { find(state.sessions, x.id).extra = true; });
+    allowBulk();                                 // cambio pedido a propósito: puede tocar más de 3 sesiones
+    commit();
+    return list.length;
+  }
+
+  /** Lo que la subida de una versión vieja (anterior a "Mis rutinas", gym-v54) le pudo sacar a los datos y que
+   *  sirve para medir los ciclos: con qué rutina se hizo cada sesión (routineId), las rutinas guardadas
+   *  (routine.saved), cuál era la de antes (routine.legacy) y el id de la actual. Sin eso, las sesiones de una
+   *  rutina vieja de 3 días se miden con la actual de 4 y todos esos ciclos quedan incompletos.
+   *  Lo busca en las copias locales de esta cuenta (de la más nueva a la más vieja) y solo completa lo que falta.
+   *  Devuelve { sessions, saved, legacy, id } (cantidades / booleanos) o null si no hay nada que recuperar. */
+  function lostRoutineInfo(apply) {
+    let cur = null;
+    try { cur = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
+    const r = state.routine, out = { sessions: 0, saved: 0, legacy: false, id: false };
+    const sameDays = (a, b) => a.length === b.length && a.every((d) => b.some((x) => x && x.id === d.id));
+    const touched = new Set(), have = new Set((r.saved || []).map((x) => x.id));
+    let id = r.id || null, legacy = r.legacy || null;
+    const saved = (r.saved || []).slice();
+    [...readBackups(), ...readDaily()].sort((a, b) => (b.at || 0) - (a.at || 0)).forEach((b) => {
+      if (!summary(b, cur).mine) return;
+      const br = b.state.routine || {};
+      if (!id && br.id && Array.isArray(br.days) && sameDays(r.days, br.days)) { id = String(br.id); out.id = true; }
+      if (!legacy && br.legacy) { legacy = String(br.legacy); out.legacy = true; }
+      (Array.isArray(br.saved) ? br.saved : []).forEach((x) => {
+        if (!x || !x.id || have.has(x.id) || x.id === id || !Array.isArray(x.days)) return;
+        have.add(x.id); saved.push({ id: String(x.id), savedAt: Number(x.savedAt) || 0, days: normDays(x.days) }); out.saved++;
+      });
+      (Array.isArray(b.state.sessions) ? b.state.sessions : []).forEach((old) => {
+        if (!old || !old.routineId || touched.has(old.id)) return;
+        const s = find(state.sessions, old.id);
+        if (!s || s.routineId) return;
+        touched.add(s.id); out.sessions++;
+        if (apply) s.routineId = String(old.routineId);
+      });
+    });
+    if (!out.sessions && !out.saved && !out.legacy && !out.id) return null;
+    if (apply) {
+      const next = { days: r.days };
+      withOptional(next, 'id', id);
+      withOptional(next, 'legacy', legacy);
+      state.routine = withOptional(next, 'saved', saved.length ? saved : null);
+      allowBulk();                               // pedido a propósito: puede tocar muchas sesiones
+      commit();
+    }
+    return out;
+  }
+  const recoverRoutineInfo = () => lostRoutineInfo(true);
+
+  /** Cuando no hay copia para recuperar la rutina anterior (lostRoutineInfo = null) y nada dice de qué rutina es
+   *  cada sesión: ¿desde qué fecha se usa la actual? Propone el comienzo del ciclo en que apareció por primera vez
+   *  el último día que se agregó (ej.: Día 4). null si no hace falta (hay rutina anterior anotada o no hay datos). */
+  function routineSplitSuggestion() {
+    const r = state.routine;
+    if (r.legacy || (r.saved || []).length) return null;
+    const fin = sortedSessions().filter((s) => s.finished && !s.extra);
+    if (!fin.length || fin.some((s) => s.routineId)) return null;
+    const days = r.days.filter((d) => d.exercises.length);
+    const firstOf = days.map((d) => fin.findIndex((s) => isDay(s, d))).filter((i) => i > 0);
+    if (!firstOf.length) return null;
+    const i = Math.max(...firstOf);
+    const c = cycles().list.find((x) => x.ids.includes(fin[i].id));
+    return c ? c.start : fin[i].date;
+  }
+
+  /** Arma la rutina anterior con las sesiones de antes de `date` (sus días y, de cada uno, los ejercicios de su
+   *  última sesión), la deja en "Mis rutinas" como dueña de esas sesiones (legacy) y anota la actual en las de
+   *  `date` en adelante. Así cada ciclo se mide con su rutina. Devuelve { before, after } o null. */
+  function splitRoutineAt(date) {
+    if (!isDateStr(date)) return null;
+    const r = state.routine;
+    const fin = sortedSessions().filter((s) => s.finished);
+    const before = fin.filter((s) => s.date < date), after = state.sessions.filter((s) => s.date >= date);
+    if (!before.length) return null;
+    const byDay = new Map();
+    before.forEach((s) => byDay.set(s.dayId || normName(s.dayName), s));            // queda la última de cada día
+    const oldDays = [...byDay.values()]
+      .sort((a, b) => String(a.dayName).localeCompare(String(b.dayName), 'es', { numeric: true }))
+      .map((s) => ({ id: s.dayId || uid(), name: s.dayName || 'Día',
+        exercises: s.exercises.map((ex) => ({ name: ex.name, sets: (ex.target && ex.target.sets) || ex.sets.length || 3,
+          reps: (ex.target && ex.target.reps) || '' })) }));
+    backup('rutina');
+    const oldId = uid(), curId = r.id || uid();
+    const next = { days: r.days, id: curId, legacy: oldId };
+    state.routine = withOptional(next, 'saved', [...(r.saved || []), { id: oldId, savedAt: Date.now(), days: normDays(oldDays) }]);
+    after.forEach((s) => { if (!s.routineId) s.routineId = curId; });
+    allowBulk();
+    commit();
+    return { before: before.length, after: after.length };
+  }
+
+  /** Vuelve a un estado completo (copia de la nube). Lo de ahora queda como copia. */
+  function restoreState(raw) {
+    let next;
+    try { next = normalize(raw); } catch (e) { return false; }
+    allowBulk();
+    backup('recuperar');
+    state = next;
+    commit();
+    return true;
   }
 
   /** Resumen de las copias para mostrarlas en Datos (sin el estado completo). mine = es de la cuenta
@@ -426,7 +645,7 @@
     let cur = null;
     try { cur = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
     return readBackups().map((b) => ({
-      at: b.at, reason: b.reason, mine: !b.owner || b.owner === cur,
+      at: b.at, reason: b.reason, mine: !b.owner || b.owner === cur, sig: contentSig(b.state),
       sessions: Array.isArray(b.state.sessions) ? b.state.sessions.filter((s) => s && s.finished !== false).length : 0,
       days: b.state.routine && Array.isArray(b.state.routine.days) ? b.state.routine.days.length : 0,
     }));
@@ -438,10 +657,55 @@
     const b = readBackups()[i];
     if (!b || !listBackups()[i].mine) return false;     // nunca se cargan datos de otra cuenta
     const next = normalize(b.state);
+    allowBulk();
     backup('recuperar');
     state = next;
     commit();                                  // si hay sesión iniciada, se sube a la nube
     return true;
+  }
+
+  /** Músculos de la rutina: los ejercicios de `dstDays` sin músculos los toman de `srcDays` (mismo id o,
+   *  si no, mismo nombre). Así una versión de la rutina sin músculos no borra los que había. Devuelve cuántos. */
+  function fillRoutineGaps(dstDays, srcDays) {
+    const src = (srcDays || []).flatMap((d) => (d && d.exercises) || []).filter((e) => e && e.muscles);
+    let n = 0;
+    (dstDays || []).forEach((d) => (d.exercises || []).forEach((e) => {
+      if (e.muscles) return;
+      const o = src.find((x) => x.id === e.id) || src.find((x) => exKey(x.name) === exKey(e.name));
+      const m = o && normMuscles(o.muscles);
+      if (m) { e.muscles = m; n++; }
+    }));
+    return n;
+  }
+
+  /** Completa RIR (por serie) y RPE (por ejercicio) que falten en `dst` tomándolos de `src`, otra versión de
+   *  la MISMA sesión (una copia automática o la de la nube). Solo donde coinciden el ejercicio (mismo nombre,
+   *  en orden) y la serie (misma posición, peso y reps). Nunca pisa un valor que ya está. No guarda.
+   *  Devuelve cuántos valores completó. */
+  function fillEffort(dst, src) {
+    if (!dst || !Array.isArray(dst.exercises) || !src || !Array.isArray(src.exercises)) return 0;
+    const from = normSession(src);
+    const used = new Set();
+    const same = (a, b) => (a == null ? null : Number(a)) === (b == null ? null : Number(b));
+    let n = 0;
+    dst.exercises.forEach((ex) => {
+      const j = from.exercises.findIndex((x, k) => !used.has(k) && exKey(x.name) === exKey(ex.name));
+      if (j < 0) return;
+      used.add(j);
+      const sx = from.exercises[j];
+      if (ex.rpe == null && sx.rpe != null) { ex.rpe = sx.rpe; n++; }
+      (ex.sets || []).forEach((st, i) => {
+        const ss = sx.sets[i];
+        if (!st || !ss || st.rir != null || ss.rir == null) return;
+        if (!same(st.weight, ss.weight) || !same(st.reps, ss.reps)) return;
+        st.rir = ss.rir; n++;
+      });
+      (ex.sets || []).forEach((st, i) => {              // notas de la serie: tampoco se pierden
+        const ss = sx.sets[i];
+        if (st && ss && !st.note && ss.note && same(st.weight, ss.weight) && same(st.reps, ss.reps)) { st.note = ss.note; n++; }
+      });
+    });
+    return n;
   }
 
   /** Carga la rutina de ejemplo (la de quien instala la app por primera vez): primero ejemplo.json
@@ -645,78 +909,6 @@
     to.exercises.push(ex);
     commit();
     return true;
-  }
-
-  /* ---------- ajustes de la rutina desde un texto (WhatsApp del profe) ---------- */
-
-  const ADJ_ABBR = { bp: 'banco plano' };   // abreviaturas conocidas: se expanden antes de buscar el ejercicio
-
-  /** Interpreta un texto con ajustes ("Sentadilla 3x3 80", "Inclinado barra 65 3x4") sin tocar nada.
-   *  Solo entiende UNA forma por renglón: series×reps y un peso (en cualquier orden). Todo lo demás
-   *  (90x1 75x5, "3s pausa", varios bloques) NO se adivina: va a `manual` con el motivo.
-   *  Un renglón "Día 2" (o "Día 2 …") fija el día de los renglones siguientes hasta un renglón vacío.
-   *  Devuelve { changes:[{dayId,dayName,exId,name,line,before,after,same}], manual:[{line,why}] }. */
-  function parseAdjustments(text) {
-    const out = { changes: [], manual: [] };
-    let hint = null;
-    String(text == null ? '' : text).split(/\r?\n/).forEach((raw) => {
-      let line = raw.trim();
-      if (!line) { hint = null; return; }
-      const orig = line;
-      const dm = line.match(/^d[ií]a\s*(\d+)\b[\s:.\-\u2013]*(.*)$/i);
-      if (dm) { hint = dm[1]; line = dm[2].trim(); if (!line) return; }
-      const bad = (why) => out.manual.push({ line: orig, why });
-      const toks = line.split(/\s+/);
-      const at = toks.findIndex((t) => /^\d/.test(t));
-      if (at <= 0) return bad('no empieza con el nombre del ejercicio');
-      const nums = toks.slice(at);
-      const isSR = (t) => /^\d{1,2}x\d{1,3}$/i.test(t) && Number(t.split(/x/i)[0]) >= 1 && Number(t.split(/x/i)[0]) <= 10;
-      const isW = (t) => /^\d+([.,]\d+)?(kg)?$/i.test(t);
-      let sr = null, w = null;
-      if (nums.length === 1 && isSR(nums[0])) sr = nums[0];
-      else if (nums.length === 2 && isSR(nums[0]) && isW(nums[1])) { sr = nums[0]; w = nums[1]; }
-      else if (nums.length === 2 && isW(nums[0]) && isSR(nums[1])) { sr = nums[1]; w = nums[0]; }
-      else return bad('no lo interpreto, poné a mano');
-      const [sets, reps] = sr.toLowerCase().split('x').map(Number);
-      const weight = w == null ? null : parseNum(w.replace(/kg$/i, ''));
-      // Día elegido por "Día N"
-      let days = state.routine.days;
-      if (hint != null) {
-        days = days.filter((d) => new RegExp('^dia\\s*' + hint + '(?!\\d)').test(normName(d.name)));
-        if (!days.length) return bad('no encontré el día ' + hint);
-      }
-      const q = toks.slice(0, at).map((t) => ADJ_ABBR[normName(t)] || t).join(' ');
-      const qn = normName(q), qt = qn.split(' ');
-      const all = days.flatMap((d) => d.exercises.map((e) => ({ d, e })));
-      let hits = all.filter((x) => normName(x.e.name) === qn);
-      if (!hits.length) {
-        hits = all.filter((x) => { const t = normName(x.e.name).split(' '); return qt.every((a) => t.some((b) => b.startsWith(a))); });
-      }
-      if (!hits.length) return bad('no encontré el ejercicio "' + toks.slice(0, at).join(' ') + '"');
-      if (hits.length > 1) return bad('puede ser: ' + hits.map((x) => x.d.name + ' · ' + x.e.name).join(' / ') + '. Poné "Día N" arriba');
-      const { d, e } = hits[0];
-      const before = { sets: e.sets, reps: e.reps, weight: e.targetWeight };
-      const after = { sets, reps: String(reps), weight: weight == null ? e.targetWeight : weight };
-      out.changes.push({ dayId: d.id, dayName: d.name, exId: e.id, name: e.name, line: orig, before, after,
-        same: before.sets === after.sets && before.reps === after.reps && before.weight === after.weight });
-    });
-    return out;
-  }
-
-  /** Aplica los cambios de `parseAdjustments` (los que no son iguales a lo que ya estaba). Deja una copia antes. */
-  function applyAdjustments(changes) {
-    const todo = changes.filter((c) => !c.same);
-    if (!todo.length) return 0;
-    backup('ajustes');
-    let n = 0;
-    todo.forEach((c) => {
-      const day = find(state.routine.days, c.dayId), ex = day && find(day.exercises, c.exId);
-      if (!ex) return;
-      ex.sets = c.after.sets; ex.reps = c.after.reps; ex.targetWeight = c.after.weight;
-      n++;
-    });
-    if (n) commit();
-    return n;
   }
 
   /* ---------- ejercicios unidos (alias) ---------- */
@@ -1024,9 +1216,11 @@
   };
 
   /** Por cada día de la rutina: última vez que se hizo ({ date, order } u null) y cuántas veces en
-   *  los últimos `days` días. `order` = posición en el historial, para saber cuál se hizo antes. */
+   *  los últimos `days` días. `order` = posición en el historial, para saber cuál se hizo antes.
+   *  Los complementos no cuentan: recuperar un ejercicio de Día 2 el día de Día 4 no es "hacer Día 2"
+   *  (si contaran, Día 2 pasaría a ser el más reciente y el sugerido saltaría a otro día). */
   function dayStats(days) {
-    const fin = sortedSessions().filter((s) => s.finished), from = daysAgoStr(days || 28);
+    const fin = sortedSessions().filter((s) => s.finished && !s.extra), from = daysAgoStr(days || 28);
     const out = {};
     state.routine.days.forEach((d) => {
       let last = null, recent = 0;
@@ -1194,6 +1388,7 @@
     const full = (x) => x.all.filter((st) => st.weight >= x.weight && st.reps >= a && st.drop && st.drop.reps >= b).length >= sets;
     const hard = (x) => (x.rir != null ? x.rir <= 0.5 : x.rpe != null && x.rpe >= 9.5);
     const easy = (x) => (x.rir != null ? x.rir >= 2 : x.rpe != null && x.rpe <= 8);
+    const spare = (x) => (x.rir != null ? x.rir >= 1 : x.rpe != null && x.rpe <= 9);   // al menos 1 rep de reserva
     const low = cur.all.filter((st) => st.weight === cur.weight && st.drop && st.drop.weight > 0).map((st) => st.drop.weight);
     const r = { verdict: 'reps', weight: cur.weight, range: [a, a], reps: cur.reps, sessions: 0, why: 'faltan reps para completar el plan',
                 effort: cur.rir != null || cur.rpe != null,
@@ -1202,7 +1397,7 @@
     if (cur.weight < prev.weight) return out('progresa', 'bajaste el peso');
     if (full(cur)) {
       if (cur.weight > prev.weight) return out('progresa', 'subiste el peso');
-      if (!hard(cur) && (easy(cur) || full(prev))) return out('subir', 'completaste todas las series');
+      if (!hard(cur) && (spare(cur) || full(prev))) return out('subir', 'completaste todas las series');
       return out('consolidar', hard(cur) ? 'completaste todo, pero al límite' : 'primera vez que completás todo');
     }
     if (cur.weight > prev.weight) return out('consolidar', 'subiste el peso y todavía no completás todas las reps');
@@ -1214,7 +1409,8 @@
   }
 
   /** Lo de una sesión de un ejercicio al peso de trabajo (el más alto con 2+ series hechas; si no, el más
-   *  alto). Solo la parte principal de cada serie. null si no hay series hechas con peso y reps. */
+   *  alto). Solo la parte principal de cada serie. null si no hay series hechas con peso y reps.
+   *  rir = el de la serie más dura (el mínimo), no el promedio: RIR 3, 0, 0 es "al límite". rirs = el de cada serie. */
   function workSets(ex) {
     const done = ex.sets.filter((st) => st.done && st.weight > 0 && st.reps > 0);
     if (!done.length) return null;
@@ -1224,11 +1420,14 @@
     const w = ws.find((x) => count.get(x) >= 2) ?? ws[0];
     const at = done.filter((st) => st.weight === w), rirs = at.filter((st) => st.rir != null).map((st) => st.rir);
     return { weight: w, reps: at.map((st) => st.reps), avg: at.reduce((a, st) => a + st.reps, 0) / at.length,
-             rir: rirs.length ? rirs.reduce((a, b) => a + b, 0) / rirs.length : null, rpe: ex.rpe ?? null };
+             rir: rirs.length ? Math.min(...rirs) : null, rirs: at.map((st) => st.rir ?? null), rpe: ex.rpe ?? null };
   }
 
   /** Doble progresión de un ejercicio: qué conviene hacer la próxima vez, según las últimas sesiones.
    *  Devuelve { verdict, weight, range, reps, sessions, why } o null (sin datos, tiempo o datos viejos).
+   *  Capacidad de una serie = reps + RIR (lo que daba); manda la serie más floja. Subir = todas las series en el
+   *  tope y capacidad ≥ tope + 1 (12 a RIR 1 = 13 a RIR 0 = listo). Sin RIR ni RPE: pasar la meta o completar el
+   *  tope dos veces seguidas. Por debajo del tope, `next` = reps a buscar dejando 1 de reserva (mínimo +1).
    *  verdict: 'subir' (tope del rango con reserva: subí un salto y volvé al piso) · 'consolidar' (tope al
    *  límite: repetí el peso) · 'reps' (mismo peso, buscá +1 rep) · 'progresa' (subiste peso o reps) ·
    *  'estancado' (varias sesiones iguales con esfuerzo alto: no subas peso) · 'retroceso' (bajan las reps con
@@ -1245,6 +1444,7 @@
     });
     if (!hist.length) return null;
     const kind = drop ?? hist[hist.length - 1].drop;
+    const lastDate = hist[hist.length - 1].date;      // la última vez que lo hizo, con o sin drop
     hist = hist.filter((x) => x.drop === kind);
     if (!hist.length) return null;
     const cur = hist[hist.length - 1];
@@ -1252,7 +1452,9 @@
     const text = String((re ? re.reps : cur.target) ?? '').trim(), sets = Number(re ? re.sets : cur.sets) || cur.sets;
     const range = repRange(text, hist[0].reps[0]);
     // Parate: hace mucho que no se hace. Se vuelve con menos peso, sin importar lo de antes.
-    if (cur.date <= daysAgoStr(PROG_BREAK_DAYS) && range) {
+    // Cuenta la última vez que lo hizo de cualquier forma: si la rutina pasó de drop set a series normales
+    // (o al revés), las sesiones del otro tipo no se comparan, pero tampoco es un parate.
+    if (lastDate <= daysAgoStr(PROG_BREAK_DAYS) && range) {
       const days = Math.round((Date.parse(todayStr()) - Date.parse(cur.date)) / 864e5);
       return { verdict: 'volver', weight: cur.weight, range, sets, reps: cur.reps, sessions: 0, days, effort: true,
                back: cur.date < daysAgoStr(PROG_MAX_DAYS) ? PROG_BACK_LONG : PROG_BACK, why: `hace ${days} días que no lo hacés` };
@@ -1268,21 +1470,33 @@
     const [lo, hi] = range;
     const hard = (x) => (x.rir != null ? x.rir <= 0.5 : x.rpe != null && x.rpe >= 9.5);   // al límite
     const easy = (x) => (x.rir != null ? x.rir >= 2 : x.rpe != null && x.rpe <= 8);      // con reserva
+    // Capacidad: reps + RIR de cada serie (serie sin RIR: sus reps); sin RIR, RPE del ejercicio (RIR ≈ 10 − RPE).
+    const cap = (x) => (x.rir != null ? Math.min(...x.reps.map((r, j) => r + (x.rirs[j] ?? 0)))
+      : x.rpe != null ? Math.min(...x.reps) + Math.max(0, 10 - x.rpe) : null);
     // Con número fijo, "completar" es hacer todas las series del plan.
     const atTop = (x) => x.reps.every((r) => r >= hi) && (lo < hi || x.reps.length >= sets);
     const over = (x) => atTop(x) && x.reps.every((r) => r > hi);   // pasaste la meta en todas: esas reps de más son la reserva
-    const out = (verdict, why) => ({ verdict, weight: cur.weight, range, sets, reps: cur.reps, sessions: 0, why,
+    const ready = (x) => atTop(x) && (cap(x) != null ? cap(x) > hi : over(x));   // listo para subir con lo de una sola sesión
+    const minR = Math.min(...cur.reps), c = cap(cur);
+    const next = Math.min(hi, Math.max(minR + 1, c != null ? c - 1 : 0));   // reps a buscar con el mismo peso
+    const out = (verdict, why) => ({ verdict, weight: cur.weight, range, sets, reps: cur.reps, sessions: 0, why, next,
                                      effort: cur.rir != null || cur.rpe != null });   // false: sin RIR ni RPE anotados
-    if (prev && cur.weight > prev.weight && !over(cur)) {   // subir y quedar debajo del rango = el salto fue grande: repetir antes de seguir
-      return Math.min(...cur.reps) < lo ? out('consolidar', `subiste el peso y quedaste debajo de ${lo} reps`) : out('progresa', 'subiste el peso');
+    if (prev && cur.weight > prev.weight && !ready(cur)) {   // subir y quedar debajo del rango = el salto fue grande: repetir antes de seguir
+      return minR < lo ? out('consolidar', `subiste el peso y quedaste debajo de ${lo} reps`) : out('progresa', 'subiste el peso');
     }
     if (prev && cur.weight < prev.weight) return out('progresa', 'bajaste el peso');
     if (atTop(cur)) {
-      // Peso que da las reps de la meta con el mismo 1RM estimado (Epley), con tope +10%: cuánto subir si sobraron reps.
-      const fit = Math.min(cur.weight * 1.1, cur.weight * (1 + Math.min(...cur.reps) / 30) / (1 + hi / 30));
-      if (over(cur)) return Object.assign(out('subir', `pasaste la meta (${Math.min(...cur.reps)} reps, meta ${hi})`), { fit });
-      if (hard(cur)) return out('consolidar', lo < hi ? 'llegaste al tope del rango, pero al límite' : 'completaste todo, pero al límite');
-      if (easy(cur) || (prev && atTop(prev))) return out('subir', (lo < hi ? 'tope del rango' : 'completaste el plan') + (easy(cur) ? ' con reserva' : ' dos veces seguidas'));
+      // Peso que da las reps de la meta con el mismo 1RM estimado (Epley), con tope +10%: cuánto subir si sobró capacidad.
+      const fit = (k) => Math.min(cur.weight * 1.1, cur.weight * (1 + k / 30) / (1 + hi / 30));
+      const passed = `pasaste la meta (${minR} reps, meta ${hi})`;
+      const n = (k) => `${k} ${k === 1 ? 'rep' : 'reps'}`;
+      if (c != null) {
+        if (c > hi) return Object.assign(out('subir', minR > hi ? passed + (c > minR ? ` con ${n(c - minR)} de reserva` : '')
+          : `llegaste a ${hi} con ${n(c - hi)} de reserva`), { fit: fit(c) });
+        return out('consolidar', lo < hi ? 'llegaste al tope del rango, pero al límite (RIR 0)' : 'completaste todo, pero al límite (RIR 0)');
+      }
+      if (over(cur)) return Object.assign(out('subir', passed), { fit: fit(minR) });
+      if (prev && atTop(prev)) return out('subir', (lo < hi ? 'llegaste al tope del rango' : 'completaste el plan') + ' dos veces seguidas');
       return out('consolidar', lo < hi ? 'primera vez en el tope del rango' : 'primera vez que completás todo');
     }
     if (!prev) return null;   // una sola sesión con este plan, sin completarlo: todavía no se opina
@@ -1419,6 +1633,54 @@
     // Músculos que la rutina trabaja y esa semana no tuvieron series: van al final, en 0 (para ver el desequilibrio).
     mm.forEach((mu) => mu && [...mu.primary, ...mu.secondary].forEach((x) => { if (!tot.has(x)) tot.set(x, 0); }));
     return { list: [...tot].map(([muscle, sets]) => ({ muscle, sets: round2(sets) })).sort((a, b) => b.sets - a.sets), unassigned };
+  }
+
+  /* Grupos musculares de un día, para mostrarlos junto a su nombre ("Pecho · Tríceps · Hombros").
+     Umbrales elegidos con 23 días de rutinas reales y típicas (push/pull/piernas, torso/pierna, cuerpo completo,
+     por grupo): ver el PR que los agregó. */
+  /** Dorsales y Espalda media se muestran juntos como "Espalda" (un día de espalda reparte sus series entre los dos). */
+  const DAY_GROUP = { Dorsales: 'Espalda', 'Espalda media': 'Espalda' };
+  /** El 3.er grupo aparece solo si sus series como músculo PRINCIPAL llegan a esta fracción del 1.º
+   *  (así no entra un músculo que solo suma como secundario, como Hombros en los remos). */
+  const DAY_THIRD_MIN = 0.35;
+  /** "Cuerpo completo": el tren superior y el inferior tienen cada uno al menos esta parte de las series principales,
+   *  Y hay empuje (pecho, hombros, tríceps) y tirón (espalda, bíceps, trapecios), cada uno con al menos esta parte de las
+   *  series del día (secundario = medio). Así piernas + espalda sin empuje no es cuerpo completo. */
+  const DAY_FULL_MIN = 0.15;
+  const PUSH = new Set(['Pecho', 'Hombros', 'Tr\u00edceps']), PULL = new Set(['Espalda', 'B\u00edceps', 'Trapecios']);
+  const UPPER = new Set(['Pecho', 'Espalda', 'Hombros', 'B\u00edceps', 'Tr\u00edceps', 'Trapecios', 'Antebrazos']);
+  const LOWER = new Set(['Cu\u00e1driceps', 'Isquiotibiales', 'Gl\u00fateos', 'Pantorrillas', 'Aductores', 'Abductores']);
+
+  /** Ranking de grupos de un día por series planificadas: principal = 1, secundario = SECONDARY_MUSCLE_FACTOR
+   *  (un ejercicio suma a cada grupo una sola vez). Sin músculos cargados usa la sugerencia por nombre (no la guarda).
+   *  Devuelve { groups: ['Pecho', …] (2 o 3), full: bool } o null si ningún ejercicio tiene músculos. */
+  function dayMuscles(day) {
+    const tot = new Map(), pri = new Map(), first = new Map();
+    let sets = 0, push = 0, pull = 0;
+    (day && day.exercises || []).forEach((e, i) => {
+      const mu = e.muscles || suggestMuscles(e.name);
+      if (!mu) return;
+      const g = (m) => DAY_GROUP[m] || m, w = new Map();
+      mu.secondary.forEach((m) => w.set(g(m), Math.max(w.get(g(m)) || 0, SECONDARY_MUSCLE_FACTOR)));
+      mu.primary.forEach((m) => w.set(g(m), 1));
+      const part = (set) => Math.max(0, ...[...w].filter(([k]) => set.has(k)).map(([, f]) => f));
+      sets += e.sets; push += part(PUSH) * e.sets; pull += part(PULL) * e.sets;
+      w.forEach((f, k) => {
+        tot.set(k, (tot.get(k) || 0) + f * e.sets);
+        if (!first.has(k)) first.set(k, i);
+        if (f === 1) pri.set(k, (pri.get(k) || 0) + e.sets);
+      });
+    });
+    if (!tot.size) return null;
+    const list = [...tot].map(([m, v]) => ({ m, v, p: pri.get(m) || 0 }))
+      .sort((a, b) => b.v - a.v || b.p - a.p || first.get(a.m) - first.get(b.m));   // empate: el que aparece antes en el día
+    let up = 0, lo = 0;
+    list.forEach((x) => { if (UPPER.has(x.m)) up += x.p; else if (LOWER.has(x.m)) lo += x.p; });
+    const full = up + lo > 0 && Math.min(up, lo) / (up + lo) >= DAY_FULL_MIN
+      && push >= DAY_FULL_MIN * sets && pull >= DAY_FULL_MIN * sets;
+    const groups = list.slice(0, 2).map((x) => x.m);
+    if (list[2] && list[2].p >= DAY_THIRD_MIN * list[0].v) groups.push(list[2].m);
+    return { groups, full };
   }
 
   /** Peso corporal registrado en las sesiones: [{ date, kg }] en orden. */
@@ -1585,7 +1847,14 @@
   }
 
   /** Reemplaza todo el estado (guardando antes un respaldo del actual). */
+  /* Cambios grandes pedidos a propósito (recuperar una copia, importar un archivo): la próxima subida
+     no pasa por el freno de subida masiva de cloud.js. */
+  let bulkOk = 0;                              // hora del pedido: vale un minuto
+  const allowBulk = () => { bulkOk = Date.now(); };
+  const takeBulkOk = () => { const v = Date.now() - bulkOk < 60000; bulkOk = 0; return v; };
+
   function replaceAll(newState, reason) {
+    allowBulk();
     backup(reason || 'import');
     state = newState;
     commit();
@@ -1670,7 +1939,12 @@
    *  ({ routine:{days} }) o solo { days }. Devuelve la rutina limpia SIN aplicarla. */
   function parseRoutineImport(text) {
     let data;
-    try { data = JSON.parse(text); } catch (e) { throw new Error('El texto no es un JSON válido.'); }
+    try { data = JSON.parse(text); } catch (e) {
+      // Lo que devuelve una IA suele traer ```json ... ``` o una frase antes/después: probar del primer { al último }.
+      const t = String(text || ''), a = t.indexOf('{'), b = t.lastIndexOf('}');
+      try { data = a >= 0 && b > a ? JSON.parse(t.slice(a, b + 1)) : null; } catch (e2) { data = null; }
+      if (!data) throw new Error('El texto no es un JSON válido.');
+    }
     const days = data && (data.routine ? data.routine.days : data.days);
     if (!Array.isArray(days) || !days.length) throw new Error('No encontré días de rutina ("routine.days") en el JSON.');
     if (!days.every((d) => d && Array.isArray(d.exercises))) throw new Error('Cada día tiene que tener una lista "exercises".');
@@ -1684,8 +1958,70 @@
       used.add(same.id);
       return Object.assign({}, d, { id: same.id });
     });
-    return normalize({ routine: { days: withIds } }).routine;
+    const routine = normalize({ routine: { days: withIds } }).routine;
+    keepEquipment(routine.days);               // barra / bloques de los ejercicios que ya existían, como los tenías
+    fillMuscles(routine.days);                 // los que no traen músculos (o traen nombres que no se reconocen)
+    return routine;
   }
+
+  /** Barra / bloques que corresponden a un ejercicio por su nombre, según lo que ya configuraste: primero la
+   *  rutina actual, después "Mis rutinas" (la más nueva primero) y, si no, la última sesión en que lo hiciste.
+   *  null si no hay nada con barra ni bloques. `skip`: ejercicio que no cuenta (el mismo que se busca). */
+  function knownEquipment(name, skip) {
+    const key = exKey(name);
+    const routines = [state.routine, ...(state.routine.saved || []).slice().sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))];
+    for (const r of routines) {
+      for (const d of r.days || []) {
+        const e = (d.exercises || []).find((x) => x !== skip && exKey(x.name) === key && (x.usesBar || x.usesBricks));
+        if (e) return { usesBar: !!e.usesBar, usesBricks: !e.usesBar && !!e.usesBricks };
+      }
+    }
+    const list = sortedSessions().reverse();
+    for (const ses of list) {
+      if (!ses.finished) continue;
+      const e = ses.exercises.find((x) => exKey(x.name) === key);
+      if (e) return e.usesBar || e.usesBricks ? { usesBar: !!e.usesBar, usesBricks: !e.usesBar && !!e.usesBricks } : null;
+    }
+    return null;
+  }
+
+  /** Al cargar una rutina: los ejercicios que ya tenías conservan su barra / bloques (la IA no los conoce). */
+  function keepEquipment(days) {
+    (days || []).forEach((d) => d.exercises.forEach((e) => {
+      const k = knownEquipment(e.name, e);
+      if (k) { e.usesBar = k.usesBar; e.usesBricks = k.usesBricks; }
+    }));
+  }
+
+  /** Ejercicios de la rutina actual sin barra ni bloques que antes sí los tenían (en otra rutina o en tus
+   *  sesiones): [{ day, ex, eq }]. Solo mira los que están "sin nada", así no pisa lo que cambiaste a mano. */
+  const equipmentGaps = () => state.routine.days.flatMap((d) => d.exercises
+    .filter((e) => !e.usesBar && !e.usesBricks)
+    .map((e) => ({ day: d, ex: e, eq: knownEquipment(e.name, e) }))
+    .filter((x) => x.eq));
+
+  /** Recupera barra / bloques de esos ejercicios. Sin copia nueva (no descarta la más vieja). Devuelve cuántos. */
+  function fillEquipment(only) {
+    const gaps = equipmentGaps().filter((g) => !only || only(g.ex));
+    gaps.forEach((g) => { g.ex.usesBar = g.eq.usesBar; g.ex.usesBricks = g.eq.usesBricks; });
+    if (gaps.length) commit();
+    return gaps.length;
+  }
+
+  /** Completa los músculos de los ejercicios que no tienen ninguno, con la sugerencia por nombre (muscles.js).
+   *  No toca los que ya tienen. Devuelve cuántos completó. No guarda: quien llama hace commit(). */
+  function fillMuscles(days) {
+    let n = 0;
+    (days || []).forEach((d) => d.exercises.forEach((e) => {
+      if (e.muscles) return;
+      const sug = suggestMuscles(e.name);
+      if (sug) { e.muscles = { primary: sug.primary, secondary: sug.secondary }; n++; }
+    }));
+    return n;
+  }
+  /** Ejercicios de la rutina actual sin músculos: [{ day, ex, sug }] (sug = sugerencia o null). */
+  const missingMuscles = () => state.routine.days.flatMap((d) => d.exercises.filter((e) => !e.muscles)
+    .map((e) => ({ day: d, ex: e, sug: suggestMuscles(e.name) })));
 
   /** Reemplaza solo la rutina. La anterior queda en "Mis rutinas" (y en una copia automática). */
   function replaceRoutine(routine) {
@@ -1778,20 +2114,20 @@
     claimTab, isActive: () => active,
     sessions: sortedSessions,
     find,
-    suggestMuscles, backReplacement, hasLegacyMuscle,
+    suggestMuscles, backReplacement, hasLegacyMuscle, fillMuscles, missingMuscles, equipmentGaps, fillEquipment,
     addDay, deleteDay, reinsertDay, moveDay,
     addExercise, deleteExercise, reinsertExercise, moveExercise, moveExerciseTo, moveExerciseToDay,
     exKey, joinExercises, splitExercise, aliasesOf, normAliases,
     BARS, BRICK_KG, MUSCLES, LEGACY_MUSCLES, BACK_MUSCLES, E1RM_MAX_REPS, SECONDARY_MUSCLE_FACTOR, EFFECTIVE_RIR_MAX,
-    e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, sessionMinutes,
+    e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, dayMuscles, DAY_THIRD_MIN, DAY_FULL_MIN, sessionMinutes,
     mergeRemoteExtras, bodyweightSeries, bodyweightAt, setBodyweight, deleteBodyweight, normBodyweights, setSessionBodyweight, setSessionExtra, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
     isDropExercise, blankDrop, setVolume, groupRuns, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
     bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,
-    backup, listBackups, restoreBackup, setRoutine, upsertSession, removeSession, resetToSeed,
-    swapExercise, parseAdjustments, applyAdjustments, parseRoutineImport, replaceRoutine, savedRoutines, useSavedRoutine, deleteSavedRoutine,
+    backup, listBackups, restoreBackup, restoreState, dailyBackup, listDaily, restoreDaily, lostExtras, recoverExtras, currentSig: () => contentSig(state), lostRoutineInfo: () => lostRoutineInfo(false), recoverRoutineInfo, routineSplitSuggestion, splitRoutineAt, fillEffort, fillRoutineGaps, allowBulk, takeBulkOk, setRoutine, upsertSession, removeSession, resetToSeed,
+    swapExercise, parseRoutineImport, replaceRoutine, savedRoutines, useSavedRoutine, deleteSavedRoutine,
     /** Forma normalizada (para que cloud.js compare CONTENIDO, sin importar orden ni campos vacíos). */
     canonSession: (x) => { const { updatedAt, ...rest } = normSession(x); return rest; },
     canonRoutine: (r) => normalize({ routine: r }).routine,

@@ -42,6 +42,7 @@
   let unsubs = [];
   let pushed = {};                         // lo último subido: 'routine' y 's:<id>'
   let remoteIds = new Set();               // sesiones que existen en la nube
+  let remoteDocs = new Map();              // id → última versión vista en la nube (para el freno de subida masiva)
   let remoteRoutine = null;
   let serverSeen = { routine: false, sessions: false };
   let reconciled = false;                  // ya se hizo la primera conciliación con el servidor
@@ -282,6 +283,7 @@
     reconciled = false;
     serverSeen = { routine: false, sessions: false };
     remoteIds = new Set();
+    remoteDocs = new Map();
     remoteRoutine = null;
     hasPending = false;
     Cloud.user = null;
@@ -325,13 +327,13 @@
       if (ch.doc.metadata.hasPendingWrites) return;                      // eco de nuestros propios cambios
       const id = ch.doc.id;
       if (ch.type === 'removed') {
-        remoteIds.delete(id);
+        remoteIds.delete(id); remoteDocs.delete(id);
         const local = S.find(S.state.sessions, id);
         if (reconciled && local && pushed['s:' + id] !== sessionHash(local)) {
           schedulePush();                                // edición local sin subir: gana sobre el borrado, se vuelve a subir
         } else if (reconciled && S.removeSession(id)) { delete pushed['s:' + id]; changed = true; }
       } else {
-        remoteIds.add(id);
+        remoteIds.add(id); remoteDocs.set(id, ch.doc.data());
         if (applyRemoteSession(id, ch.doc.data())) changed = true;
       }
     });
@@ -352,14 +354,25 @@
         if (sessionHash(Object.assign({}, data, { id })) === sessionHash(local)) {
           pushed[k] = sessionHash(local); transitional.delete(k); return false;
         }
-        if (!transitional.has(k)) return false;          // edición local real: gana lo local
+        // Sin registro de haberla subido desde acá (dispositivo que no sincronizaba hace mucho, o datos
+        // locales viejos): NO es una edición local; gana la más nueva, como en la transición.
+        const unknown = pushed[k] === undefined;
+        if (!transitional.has(k) && !unknown) {          // edición local real: gana lo local
+          if (S.fillEffort(local, data)) S.commit();     // ...sin perder RIR/RPE que solo tiene la nube
+          return false;
+        }
         transitional.delete(k);
-        if (!remoteNewer) return false;                  // la local es la más nueva: se sube
-        backupConflict('session', local);                // transición: gana la nube, copia local de respaldo
+        if (!remoteNewer) {                              // la local es la más nueva: se sube
+          if (S.fillEffort(local, data)) S.commit();
+          return false;
+        }
+        backupConflict('session', local);                // gana la nube, copia local de respaldo
       } else if (!remoteNewer) return false;
     }
     const s = S.upsertSession(Object.assign({}, data, { id }));
     pushed[k] = sessionHash(s);
+    // Una versión sin RIR/RPE nunca borra los que había acá: se completan y se vuelve a subir la unión.
+    if (local && S.fillEffort(s, local)) S.commit();
     return true;
   }
 
@@ -379,6 +392,9 @@
       pushed.routine = routineHash(); transitional.delete('routine'); savePushed();
       dirty = false;
     }
+    // Sin registro de haber subido la rutina desde acá (dispositivo que no sincronizaba hace mucho):
+    // su copia no es una edición local; se trata como la transición (gana la más nueva, con copia local).
+    if (dirty && pushed.routine === undefined && (Number(st.routineUpdatedAt) || 0) > 0) transitional.add('routine');
     if (dirty && transitional.has('routine')) {
       transitional.delete('routine');
       if (!remoteNewer) return false;                    // la local es la más nueva: se sube
@@ -401,11 +417,14 @@
       // Gana lo local, pero se suma lo que la nube tiene y acá falta (peso corporal, comentarios),
       // para que subir esta rutina no lo pise. Se vuelve a subir con la unión.
       if (dirty && S.mergeRemoteExtras(data.bodyweights, data.exerciseComments)) schedulePush();
+      if (S.fillRoutineGaps(st.routine.days, data.routine.days)) S.commit();   // músculos que solo tiene la nube
       return false;
     }
+    const before = JSON.parse(JSON.stringify(st.routine.days));
     S.setRoutine(data.routine, data.weightUnit, data.updatedAt, data.exerciseComments, data.bodyweights, data.exerciseAliases);   // sin el campo, se conservan los locales
     pushed.routine = routineHash();
     savePushed();
+    if (S.fillRoutineGaps(S.state.routine.days, before)) S.commit();   // la de la nube no borra músculos de acá: se sube la unión
     return true;
   }
 
@@ -435,7 +454,52 @@
     pushDiff();                                          // sube todo lo local que falte (primer login, cambios offline)
     refreshStatus();
     if (changed) notifyRemote();
+    setTimeout(weeklyBackup, 5000);                      // después de que se acomode todo
   }
+
+  /* ---------- copia semanal en la nube ----------
+     users/{uid}/backups/{AAAA-Snn} → { at, sessions, state (texto JSON) }. Una por semana, las últimas 8.
+     Sirve para volver atrás aunque se pierda el teléfono o un dispositivo pise los datos. */
+  const backupsCol = () => base().collection('backups');
+  const MAX_CLOUD_BACKUPS = 8;
+  function weekId(d) {
+    const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const day = t.getUTCDay() || 7;
+    t.setUTCDate(t.getUTCDate() + 4 - day);              // semana ISO: la del jueves
+    const y = t.getUTCFullYear(), w = Math.ceil(((t - Date.UTC(y, 0, 1)) / 864e5 + 1) / 7);
+    return y + '-S' + String(w).padStart(2, '0');
+  }
+  async function weeklyBackup() {
+    if (!Cloud.user || !reconciled || !S.isActive()) return;
+    const st = S.state;
+    if (!st.sessions.some((x) => x.finished)) return;
+    try {
+      const id = weekId(new Date());
+      const ref = backupsCol().doc(id);
+      if ((await ref.get()).exists) return;
+      const text = JSON.stringify(st);
+      if (text.length > 900000) { console.warn('Copia semanal: los datos superan el límite de Firestore'); return; }
+      await ref.set({ at: Date.now(), sessions: st.sessions.filter((x) => x.finished).length, state: text });
+      const all = await backupsCol().get();
+      const old = all.docs.map((d) => d.id).sort().reverse().slice(MAX_CLOUD_BACKUPS);
+      await Promise.all(old.map((x) => backupsCol().doc(x).delete()));
+    } catch (err) {
+      console.warn('Copia semanal en la nube:', err);
+      Cloud.backupError = err && err.code === 'permission-denied' ? 'permiso' : 'error';
+    }
+  }
+  /** Copias semanales de la nube: [{ id, at, sessions }], la más nueva primero. */
+  Cloud.listBackups = async function () {
+    if (!Cloud.user) return [];
+    const all = await backupsCol().get();
+    return all.docs.map((d) => ({ id: d.id, at: d.data().at, sessions: d.data().sessions })).sort((a, b) => b.at - a.at);
+  };
+  /** Vuelve a una copia semanal de la nube (lo de ahora queda como copia local). */
+  Cloud.restoreBackup = async function (id) {
+    const d = await backupsCol().doc(id).get();
+    if (!d.exists) return false;
+    return S.restoreState(JSON.parse(d.data().state));
+  };
 
   /* ---------- subir cambios ---------- */
 
@@ -474,6 +538,7 @@
       if (k.startsWith('s:') && !seen.has(k)) ops.push({ key: k, ref: sessionRef(k.slice(2)), del: true });
     });
     if (!ops.length) return;
+    if (brake(ops)) return;
 
     // Se marca como subido ya mismo (así un segundo aviso no duplica el trabajo).
     ops.forEach((o) => { if (o.del) delete pushed[o.key]; else pushed[o.key] = o.hash; });
@@ -506,6 +571,31 @@
         : (err.message || String(err));
       refreshStatus();
     });
+  }
+
+  /** Freno de subida masiva: si esta subida reemplazaría o borraría más de MASS_LIMIT sesiones que ya
+   *  están en la nube, sin que se haya pedido (recuperar una copia o importar un archivo), se pregunta antes.
+   *  Así un dispositivo con datos viejos no pisa todo (lo que pasó el 7/12/2026 con RIR y RPE).
+   *  Devuelve true si NO hay que subir (se eligió la nube). */
+  const MASS_LIMIT = 3;
+  function brake(ops) {
+    const hit = ops.filter((o) => o.key.startsWith('s:') && (o.del || remoteIds.has(o.key.slice(2))));
+    if (hit.length <= MASS_LIMIT || S.takeBulkOk()) return false;
+    const dels = hit.filter((o) => o.del).length, reps = hit.length - dels;
+    const what = [reps ? `reemplazar ${reps} sesión(es)` : '', dels ? `borrar ${dels} sesión(es)` : ''].filter(Boolean).join(' y ');
+    const useCloud = Cloud.confirm(`Este dispositivo quiere ${what} en la nube de una sola vez. Eso pasa cuando los datos de acá están viejos.\n\nAceptar = usar lo de la nube (recomendado)\nCancelar = subir lo de este dispositivo`);
+    if (!useCloud) return false;
+    S.backup('nube');                                  // lo de este dispositivo queda como copia
+    hit.forEach((o) => {
+      const id = o.key.slice(2), data = remoteDocs.get(id);
+      if (!data) return;
+      const s = S.upsertSession(Object.assign({}, data, { id }));
+      pushed[o.key] = sessionHash(s);
+    });
+    savePushed();
+    notifyRemote();
+    schedulePush();                                    // el resto (la rutina, sesiones nuevas) sigue su curso
+    return true;
   }
 
   global.Cloud = Cloud;

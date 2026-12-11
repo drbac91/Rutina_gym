@@ -240,6 +240,7 @@ body.kb #tabs { display: none; }
 .hero .eyebrow { opacity: .68; }
 .hero-name { font-size: 2.5rem; line-height: 1.05; font-weight: 600; letter-spacing: -.03em; margin-top: 6px; overflow-wrap: anywhere; }
 .hero-meta { font-size: .9375rem; font-weight: 500; opacity: .72; margin-top: 4px; }
+.hero-muscles { font-size: 1.0625rem; font-weight: 600; opacity: .9; margin-top: 6px; overflow-wrap: anywhere; }   /* grupos del día */
 .hero .warn-txt { color: inherit; }
 .hero-go { display: inline-flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 16px; font-size: 1.0625rem; font-weight: 600; }
 .daylist { padding: 4px 0; }
@@ -253,6 +254,8 @@ body.kb #tabs { display: none; }
 .day-btn > span:first-child { min-width: 0; }
 .day-btn > svg { color: var(--muted); }
 .day-btn small { color: var(--muted); display: block; font-size: .8438rem; font-weight: 400; margin-top: 2px; }
+.day-btn small.day-muscles { color: var(--text); font-weight: 500; }
+.card > .day-muscles { margin: 2px 4px 4px; font-size: .875rem; font-weight: 500; color: var(--muted); }
 
 /* ---------- entrenar: sesión ---------- */
 .sess-bar {                 /* cuánto falta, siempre a la vista */

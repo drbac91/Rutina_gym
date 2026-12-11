@@ -12,7 +12,7 @@
     tab: 'train',
     editId: null,        // id de una sesión ya terminada que se está editando
     open: new Set(),     // ejercicios del editor que están desplegados
-    pasteOpen: false,    // caja para pegar el JSON de una rutina
+    pasteOpen: false,    // caja para pegar la rutina que devolvió la IA
     sel: null,           // Historial: ids elegidos para compartir (null = modo normal)
     progKey: null,       // ejercicio elegido en Progreso
     progDay: null,       // día elegido en el gráfico de volumen por día
@@ -172,9 +172,9 @@
     return S.state.sessions.find((s) => !s.finished) || null;
   }
 
-  /** Día sugerido: el siguiente al de la última sesión terminada. */
   /** Día sugerido: el que hace más tiempo que no se hace (uno que nunca se hizo va primero, en el orden
-   *  de la rutina). Con una rotación normal coincide con "el siguiente"; si se saltea un día, lo propone. */
+   *  de la rutina). Con una rotación normal coincide con "el siguiente"; si se saltea un día, lo propone.
+   *  Los complementos (ejercicios recuperados de otro día) no cuentan como haber hecho ese día. */
   function suggestedDayId(stats) {
     const days = S.state.routine.days.filter((d) => d.exercises.length);
     if (!days.length) return S.state.routine.days[0] && S.state.routine.days[0].id;
@@ -190,6 +190,17 @@
   function viewTrain() {
     const s = currentSession();
     return s ? trainSession(s) : trainPicker();
+  }
+
+  /** Grupos musculares más trabajados de un día ("Pecho · Tríceps · Hombros"), o '' si no hay músculos cargados
+   *  o si el nombre del día ya los dice todos (ej.: "Día 1 · Pecho, hombros y tríceps"). */
+  function dayMusclesText(d) {
+    const r = S.dayMuscles(d);
+    if (!r) return '';
+    const norm = (x) => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const name = norm(d.name);
+    if (r.full) return /complet|full|cuerpo/.test(name) ? '' : 'Cuerpo completo';
+    return r.groups.every((g) => name.includes(norm(g).slice(0, 5))) ? '' : r.groups.join(' · ');
   }
 
   function trainPicker() {
@@ -211,12 +222,13 @@
       <button class="hero block" data-act="start" data-day="${esc(nextDay.id)}">
         <span class="eyebrow">Sugerido hoy</span>
         <span class="hero-name">${esc(nextDay.name)}</span>
+        ${dayMusclesText(nextDay) ? `<span class="hero-muscles">${esc(dayMusclesText(nextDay))}</span>` : ''}
         <span class="hero-meta">${nextDay.exercises.length} ejercicios${when(nextDay)}</span>
         <span class="hero-go">Empezar ${ICON.arrow}</span>
       </button>` : '';
     const others = days.filter((d) => d !== nextDay).map((d) => `
       <button class="day-btn" data-act="start" data-day="${esc(d.id)}">
-        <span>${esc(d.name)}<small>${d.exercises.length} ejercicios${when(d)}</small></span>
+        <span>${esc(d.name)}${dayMusclesText(d) ? `<small class="day-muscles">${esc(dayMusclesText(d))}</small>` : ''}<small>${d.exercises.length} ejercicios${when(d)}</small></span>
         ${ICON.chevron}
       </button>`).join('');
     return `<h1>¿Qué día entrenás?</h1>${tourCard}${exampleNote()}${hero}${others ? `<div class="card daylist">${others}</div>` : ''}`;
@@ -231,7 +243,7 @@
     return [window.EXAMPLE_DATA, window.SEED_DATA].some((d) => d && sig(d.routine.days) === mine);
   }
   const exampleNote = () => (isExampleRoutine()
-    ? `<div class="note"><b>Esta es una rutina de ejemplo.</b> Cambiala en la pestaña Rutina o cargá la tuya en Datos → Importar rutina. Tocá un día para empezar a anotar.</div>`
+    ? `<div class="note"><b>Esta es una rutina de ejemplo.</b> Cambiala en la pestaña Rutina o cargá la tuya en Opciones → Cargar tu rutina. Tocá un día para empezar a anotar.</div>`
     : '');
 
   /** RIR de la vez anterior, solo si se cargó y las opciones lo permiten. Igual en todas: "RIR 2 en todas". */
@@ -273,7 +285,8 @@
     // Si sobraron reps, el salto puede ser más de un escalón (p.fit, con tope); nunca menos de uno.
     if (p.verdict === 'subir') return { w: Math.max(p.weight + step, Math.floor((p.fit || 0) / step) * step), reps: lo };
     if (p.verdict === 'volver') return { w: Math.max(step, Math.floor((p.weight * p.back) / step) * step), reps: lo };
-    if (p.verdict === 'reps' || p.verdict === 'estancado') return { w: p.weight, reps: Math.min(hi, minR + 1) };
+    // Mismo peso: si sobró resto (reps + RIR), apuntá a eso dejando 1 de reserva; nunca menos de +1 ni más que el tope.
+    if (p.verdict === 'reps' || p.verdict === 'estancado') return { w: p.weight, reps: p.next ?? Math.min(hi, minR + 1) };
     if (p.verdict === 'consolidar' || p.verdict === 'retroceso') return { w: p.weight, reps: lo < hi ? Math.min(hi, Math.max(lo, minR)) : Math.min(hi, minR + 1) };
     return null;
   }
@@ -309,10 +322,10 @@
     const rir = p.effort ? '' : ' Anotá el RIR para un consejo más preciso.';
     const goalTop = lo < hi ? `llegues a ${hi}` : `completes ${p.sets}×${hi}`;
     const txt = p.drop ? dropText(p, g.w, who) : {
-      subir: g.micro ? `<b>${who}Antes de subir, una rep más:</b> probá ${goal}. Con ${fmt(p.weight)} ${unit()} el próximo salto (${fmt(step)} ${unit()}) es de más del ${Math.round(S.PROG_MAX_JUMP * 100)} % del peso. Subí cuando salgan ${hi + 1} reps en todas las series.` : `<b>${who}Listo para subir:</b> probá ${goal}. ${p.fit != null ? `La última vez ${esc(p.why)}: te sobraron reps.` : `${lo < hi ? `Llegaste al tope del rango (${lo}-${hi})` : `Completaste ${p.sets}×${hi}`} ${p.why.includes('reserva') ? 'con reps de reserva' : 'dos veces seguidas'}.`}`,
+      subir: g.micro ? `<b>${who}Antes de subir, una rep más:</b> probá ${goal}. Con ${fmt(p.weight)} ${unit()} el próximo salto (${fmt(step)} ${unit()}) es de más del ${Math.round(S.PROG_MAX_JUMP * 100)} % del peso. Subí cuando salgan ${hi + 1} reps en todas las series.` : `<b>${who}Listo para subir:</b> probá ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}.`,
       volver: `<b>${who}Volviendo de un parate:</b> hace ${p.days} días que no lo hacés. Arrancá con ${goal}, un poco menos que la última vez (${fmt(p.weight)} ${unit()}), y subí la próxima si sale cómodo.`,
       consolidar: `<b>${who}Repetí el peso:</b> ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}. Subí cuando ${goalTop} con al menos 1 rep de reserva.`,
-      reps: `<b>${who}Objetivo:</b> ${goal} (${lo < hi ? `rango ${lo}-${hi}` : `meta ${p.sets}×${hi}`}). Primero reps, después peso.`,
+      reps: `<b>${who}Objetivo:</b> ${goal} (${lo < hi ? `rango ${lo}-${hi}` : `meta ${p.sets}×${hi}`}). ${g.reps > Math.min(...p.reps) + 1 ? 'La última vez te sobraron reps (RIR): apuntá más alto. ' : ''}Primero reps, después peso.`,
       estancado: `<b>${who}Estancado:</b> ${p.sessions} sesiones con ${fmt(p.weight)} ${unit()} sin sumar reps. No subas el peso: buscá ${goal}, descansá más entre series o hacé una semana más liviana.${rir}`,
       retroceso: `<b>${who}Bajaron tus reps</b> dos sesiones seguidas, al límite: posible cansancio. Repetí ${goal} o hacé una semana más liviana.`,
     }[p.verdict];
@@ -526,6 +539,7 @@
     const back = !editing && !anyDone ? '<button class="link-btn back-day" data-act="change-day">← Elegir otro día</button>' : '';
     // Quedó abierta desde otro día (se cerró la app a mitad de sesión). Mientras se ve, no se ofrece
     // "Es un complemento": primero se decide qué hacer con la sesión vieja (una decisión a la vez).
+    // Al editar una sesión terminada se ofrece siempre, para poder marcarla después (si al hacerla no se ofreció).
     const stale = !editing && s.date < S.todayStr() ? `
       <div class="note revisar">Esta sesión empezó el <b>${esc(fmtDate(s.date))}</b> y no la terminaste.
         <div class="row" style="margin-top:8px">
@@ -541,7 +555,7 @@
         <label for="s-date">Fecha</label>
         <input type="date" id="s-date" data-f="date" value="${esc(s.date)}">
       </div>
-      ${s.extra || (!s.finished && !stale && S.pendingFor(s)) ? `<label class="opt"><span><b>Es un complemento</b><small>Ejercicios que quedaron sin hacer en este ciclo. No cuenta como un día más.</small></span>
+      ${s.extra || (editing && s.finished) || (!s.finished && !stale && S.pendingFor(s)) ? `<label class="opt"><span><b>Es un complemento</b><small>Ejercicios que quedaron sin hacer en este ciclo. No cuenta como un día más.</small></span>
         <input type="checkbox" data-f="extra"${s.extra ? ' checked' : ''}></label>` : ''}
       <div class="sess-bar" id="sess-bar">${sessBarHtml(s)}</div>
       ${helpBox('session', 'Marcá con ✓ cada serie que terminás. Al final te pregunto qué hacer con las que queden sin ✓.' + (S.opt('rir') ? ' <b>RIR</b> (opcional) = cuántas repeticiones más podrías haber hecho.' : ''))}
@@ -1118,7 +1132,7 @@
       ? skips + list.map((x) => `<div class="hist-ex"><b>${esc(x.name)}:</b> ${line(x)}</div>`).join('')
       : '<p class="muted">Nada para revisar: venís sumando reps o peso, o todavía faltan datos (hacen falta 2 sesiones del ejercicio en las últimas 5 semanas).</p>';
     return `<div class="card"><h2>Estancamientos y próximos pasos</h2>${body}
-      <p class="muted">Primero reps, después peso: con el mismo peso buscás llegar a la meta de reps (si la rutina dice un número, la meta es completarlo en todas las series; en drop sets, las dos partes). Subís cuando llegás con reserva (RIR 2 o más, o RPE 8 o menos) o dos veces seguidas. Estancado = ${S.PROG_STALL_SESSIONS} sesiones iguales sin reserva. También te avisa en la tarjeta del ejercicio cuando entrenás.</p></div>`;
+      <p class="muted">Primero reps, después peso: con el mismo peso buscás llegar a la meta de reps (si la rutina dice un número, la meta es completarlo en todas las series; en drop sets, las dos partes). Subís cuando llegás con al menos 1 rep de reserva en la serie más dura (por ejemplo 12 a RIR 1, o 11 a RIR 0 si la meta es 10); sin RIR ni RPE, cuando pasás la meta o llegás dos veces seguidas. Si te sobran reps, el próximo objetivo apunta más alto. Estancado = ${S.PROG_STALL_SESSIONS} sesiones iguales sin reserva. También te avisa en la tarjeta del ejercicio cuando entrenás.</p></div>`;
   }
 
   /** Peso corporal: se carga acá y cada valor rige como referencia hasta el siguiente. */
@@ -1218,10 +1232,26 @@
       const n = stats[d.id].recent;
       return `${esc(d.name)} <b class="${n ? '' : 'warn-txt'}">×${n}</b>`;
     }).join(' · ')}</p>` : '';
+    // Complementos que perdieron la marca (subida de una versión vieja): se pueden recuperar de una copia.
+    const lost = S.lostExtras();
+    // Rutina anterior y "con qué rutina se hizo cada sesión" borrados por la misma subida: también desde una copia.
+    const ri = S.lostRoutineInfo();
+    const riTxt = ri ? `
+        <div class="note revisar"><b>Se perdió de qué rutina es cada sesión</b>${ri.saved ? ` (y ${ri.saved} rutina(s) de «Mis rutinas»)` : ''}: las sesiones de tu rutina anterior se miden con la actual y esos ciclos figuran incompletos. Se puede recuperar de una copia de este teléfono.
+          <button class="block" style="margin-top:8px" data-act="recover-routine-info">Recuperar de la copia</button></div>` : '';
+    // Sin copia para recuperarlo: se pregunta desde cuándo se usa la rutina actual y se separan las de antes.
+    const split = !ri && c.incomplete ? S.routineSplitSuggestion() : null;
+    const splitTxt = split ? `
+        <div class="note revisar"><b>¿Antes usabas otra rutina?</b> Las sesiones no tienen anotado con qué rutina se hicieron, así que todas se miden con la actual y los ciclos viejos figuran incompletos. Indicá desde qué fecha usás esta rutina: lo de antes queda como tu rutina anterior en «Mis rutinas».
+          <div class="date-row" style="margin-top:8px"><label for="split-date">Uso esta rutina desde</label><input type="date" id="split-date" value="${esc(split)}"></div>
+          <button class="block" style="margin-top:8px" data-act="split-routine">Separar la rutina anterior</button></div>` : '';
+    const lostTxt = lost.length ? `
+        <div class="note revisar"><b>${lost.length} complemento(s) perdieron la marca</b> y cuentan como días repetidos, por eso hay ciclos incompletos: ${lost.map((x) => `${esc(x.dayName || 'Sesión')} del ${esc(fmtShort(x.date))}`).join(', ')}.
+          <button class="block" style="margin-top:8px" data-act="recover-extras">Volver a marcarlos como complemento</button></div>` : '';
     return `
       <div class="card">
         <h2>Ciclos</h2>
-        ${missing}${behindTxt}${perDay}
+        ${riTxt}${splitTxt}${lostTxt}${missing}${behindTxt}${perDay}
         <p class="muted">Un ciclo es una vuelta por todos los días de tu rutina${c.total ? ` (${c.total})` : ''}, en cualquier orden. Si repetís un día antes de hacerlos todos, ese ciclo se cierra como incompleto.</p>
       </div>`;
   }
@@ -1392,42 +1422,11 @@
       <h1>Rutina</h1>
       <p class="muted">Cambiar la rutina no modifica tu historial. El historial se une por nombre de ejercicio: si renombrás uno, el historial viejo queda con el nombre anterior (si te pasa, unilos en Progreso con "Unir…").</p>
       ${nameList()}
-      ${adjustCard()}
       ${pending ? `<div class="note revisar"><b>${pending} nota(s) para revisar.</b> Buscá las marcadas en amarillo.</div>` : ''}
       ${backBanner()}
+      ${equipmentBanner()}${missingBanner()}
       ${days.map((d, di) => dayCard(d, di, days.length)).join('')}
       <button class="block primary" data-act="add-day">+ Agregar día</button>`;
-  }
-
-  /** Caja para pegar los ajustes que manda el profe por WhatsApp ("Sentadilla 3x3 80"). */
-  function adjustCard() {
-    if (!ui.adjOpen) return '<button class="block" style="margin-bottom:12px" data-act="toggle-adj">Pegar ajustes del profe</button>';
-    return `<div class="card stack">
-      <h2>Ajustes del profe</h2>
-      <p class="muted">Pegá el mensaje. Entiendo renglones como <b>Sentadilla 3x3 80</b> o <b>Inclinado barra 65 3x4</b> (series×reps y peso). Si no aclara el día, escribí <b>Día 2</b> arriba. Lo demás lo dejo para que lo pongas a mano.</p>
-      <textarea id="adj-text" rows="7" spellcheck="false" autocapitalize="off" autocorrect="off">${esc(ui.adjText || '')}</textarea>
-      <button class="primary block" data-act="apply-adj">Ver y aplicar cambios</button>
-      <button class="block" data-act="toggle-adj">Cancelar</button></div>`;
-  }
-
-  /** Muestra qué cambiaría y, si se confirma, lo aplica. Lo que no entiende queda en la caja para hacerlo a mano. */
-  function applyAdjustText(text) {
-    const r = S.parseAdjustments(text);
-    const todo = r.changes.filter((c) => !c.same);
-    const info = (x) => `${x.sets}×${x.reps}${x.weight != null ? ' · ' + fmt(x.weight) + ' ' + unit() : ''}`;
-    const manual = r.manual.map((m) => `• ${m.line}\n   (${m.why})`).join('\n');
-    if (!todo.length) {
-      alert(r.manual.length ? 'No pude aplicar nada solo. Para poner a mano:\n\n' + manual
-        : r.changes.length ? 'Todo eso ya estaba así en tu rutina.' : 'No encontré ningún ajuste en el texto.');
-      ui.adjText = text; render(); return;
-    }
-    const lines = todo.map((c) => `• ${c.dayName} · ${c.name}: ${info(c.before)} → ${info(c.after)}`).join('\n');
-    if (!confirm(`Voy a cambiar ${todo.length} ejercicio(s):\n\n${lines}${r.manual.length ? '\n\nQuedan para poner a mano:\n' + manual : ''}\n\nTu historial NO se modifica y queda una copia por si querés deshacer.\n\n¿Aplicar?`)) { ui.adjText = text; render(); return; }
-    S.applyAdjustments(todo);
-    ui.adjText = r.manual.map((m) => m.line).join('\n');
-    ui.adjOpen = !!ui.adjText;
-    toast(r.manual.length ? 'Listo ✓ — el resto queda abajo para poner a mano' : 'Ajustes aplicados ✓');
-    render();
   }
 
   /** Aviso de arriba: ejercicios que todavía dicen "Espalda" (lista vieja de músculos). */
@@ -1439,6 +1438,30 @@
       <div class="chips" style="margin-top:8px">${found.map((f) =>
         `<button class="chip" data-act="go-ex" data-day="${esc(f.d.id)}" data-id="${esc(f.x.id)}">${esc(f.d.name)} · ${esc(f.x.name)}</button>`).join('')}</div>
       ${fix ? `<button class="block" style="margin-top:8px" data-act="muscle-back-all">Usar la sugerencia en ${fix}</button>` : ''}</div>`;
+  }
+
+  /** Aviso: ejercicios que perdieron la barra o los bloques (por ejemplo al cargar la rutina con una IA). */
+  function equipmentBanner() {
+    const ok = S.getPref('equipOk') || [];
+    const gaps = S.equipmentGaps().filter((g) => !ok.includes(S.exKey(g.ex.name)));
+    if (!gaps.length) return '';
+    const what = (g) => (g.eq.usesBar ? 'barra' : 'bloques');
+    return `<div class="note revisar"><b>${gaps.length} ejercicio(s) perdieron su barra o bloques:</b>
+      ${gaps.map((g) => `${esc(g.ex.name)} (${what(g)})`).join(', ')}. Los que ya corregiste a mano no aparecen.
+      <button class="block" style="margin-top:8px" data-act="equip-fill-all">Recuperar barra y bloques</button>
+      <button class="block quiet" data-act="equip-ok">Están bien así, no avisar más</button></div>`;
+  }
+
+  /** Aviso de arriba: ejercicios sin músculos. Los que el nombre reconoce se completan con un toque; el resto, a mano. */
+  function missingBanner() {
+    const found = S.missingMuscles();
+    if (!found.length) return '';
+    const fix = found.filter((f) => f.sug).length, rest = found.filter((f) => !f.sug);
+    return `<div class="note revisar"><b>${found.length} ejercicio(s) sin músculos.</b> Sin músculos no cuentan en Progreso → Músculos.
+      ${fix ? `<button class="block" style="margin-top:8px" data-act="muscle-fill-all">Completar ${fix} automáticamente</button>` : ''}
+      ${rest.length ? `<p class="muted" style="margin-top:8px">${fix ? 'Estos no los reconozco por el nombre' : 'No los reconozco por el nombre'}: elegilos a mano.</p>
+      <div class="chips">${rest.map((f) =>
+        `<button class="chip" data-act="go-ex" data-day="${esc(f.day.id)}" data-id="${esc(f.ex.id)}">${esc(f.day.name)} · ${esc(f.ex.name)}</button>`).join('')}</div>` : ''}</div>`;
   }
 
   /** Nombres que ya existen (historial y rutina), para que al escribir un ejercicio se sugiera el mismo nombre. */
@@ -1458,6 +1481,7 @@
         <button class="fixed icon" data-act="day-down" ${di === n - 1 ? 'disabled' : ''} aria-label="Bajar día">↓</button>
         <button class="fixed icon danger" data-act="del-day" aria-label="Borrar día">${ICON.trash}</button>
       </div>
+      ${dayMusclesText(d) ? `<p class="day-muscles">${esc(dayMusclesText(d))}</p>` : ''}
       ${(() => {
         const inSS = new Set(S.groupRuns(d.exercises).filter((r) => r.length > 1).flat());
         return d.exercises.map((e, ei) => exerciseEditor(e, ei, d.exercises.length, inSS.has(ei),
@@ -1667,7 +1691,7 @@
         <p class="muted">${n} sesión(es) guardadas. ${window.Cloud && Cloud.user
           ? 'Se guardan en este dispositivo y en la nube. Igual conviene exportar un backup de vez en cuando.'
           : 'Tus datos viven solo en este dispositivo: hacé un backup de vez en cuando.'}</p>
-        <button class="primary block" data-act="export-json">Exportar backup (JSON)</button>
+        <button class="primary block" data-act="export-json">Descargar backup</button>
         <button class="block" data-act="import-json">Restaurar un backup (reemplaza todo)</button>
         <input type="file" id="file" accept="application/json,.json" hidden>
       </div>
@@ -1677,14 +1701,21 @@
         <button class="block" data-act="export-csv">Exportar historial (CSV)</button>
       </div>
       <div class="card stack">
-        <h2>Cambiar la rutina</h2>
-        <p class="muted">Reemplaza solo los días y ejercicios. <b>Tu historial no se toca.</b> Antes de aplicar te muestra un resumen. La rutina anterior queda en "Mis rutinas", abajo.</p>
-        <button class="primary block" data-act="import-routine-file">Importar rutina (archivo JSON)</button>
-        <input type="file" id="file-routine" accept="application/json,.json" hidden>
-        <button class="block" data-act="toggle-paste">${ui.pasteOpen ? 'Cancelar' : 'Importar rutina pegando texto'}</button>
+        <h2>Cargar tu rutina</h2>
+        <p class="muted">¿Tenés tu rutina en un PDF, una foto o un mensaje del profe? Tu IA (ChatGPT, Gemini, Claude…) la pasa al formato de la app:</p>
+        <ol class="muted">
+          <li>Tocá <b>Copiar instrucciones para la IA</b>.</li>
+          <li>Abrí tu IA, pegá las instrucciones y adjuntá tu rutina (archivo, foto o texto).</li>
+          <li>Te va a devolver un recuadro con texto. Tocá su botón <b>Copiar</b> y pegalo acá abajo.</li>
+        </ol>
+        <p class="muted">Antes de aplicar te muestro un resumen para revisar. <b>Tu historial no se toca</b> y la rutina de ahora queda en "Mis rutinas".</p>
+        <button class="primary block" data-act="copy-ai-prompt">Copiar instrucciones para la IA</button>
+        <button class="block" data-act="toggle-paste">${ui.pasteOpen ? 'Cancelar' : 'Pegar lo que te dio la IA'}</button>
         ${ui.pasteOpen ? `
-          <textarea id="paste-json" rows="8" placeholder='Pegá acá el JSON de la rutina' spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
-          <button class="primary block" data-act="apply-paste">Aplicar rutina pegada</button>` : ''}
+          <textarea id="paste-json" rows="8" placeholder='Pegá acá lo que te dio la IA' spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+          <button class="primary block" data-act="apply-paste">Aplicar rutina</button>` : ''}
+        <button class="block" data-act="import-routine-file">Cargar desde un archivo</button>
+        <input type="file" id="file-routine" accept="application/json,.json" hidden>
       </div>
       ${savedRoutinesCard()}
       <div class="card stack">
@@ -1714,43 +1745,85 @@
       </div>`;
   }
 
-  const BACKUP_WHY = {
-    import: 'antes de restaurar un backup', rutina: 'antes de cambiar la rutina', 'reset-routine': 'antes de volver a la rutina de ejemplo',
-    'borrar rutina': 'antes de borrar una rutina guardada', cuenta: 'antes de entrar con otra cuenta', nube: 'antes de usar la rutina de la nube', recuperar: 'antes de recuperar otra copia',
-    'borrar sesión': 'antes de borrar una sesión', 'borrar día': 'antes de borrar un día', 'borrar ejercicio': 'antes de borrar un ejercicio', músculos: 'antes de revisar "Espalda" en la rutina', ajustes: 'antes de aplicar ajustes del profe',
+  /** "Volver a una fecha anterior": todas las copias (antes de un cambio, diarias y semanales de la nube) en una
+   *  sola lista de fechas. Una por día (la primera de ese día = cómo estaba al empezar), sin las iguales a lo de
+   *  ahora ni repetidas. Los detalles (motivo, sesiones, de dónde sale) quedan adentro. */
+  function restorePoints() {
+    const now = S.currentSig(), seen = new Set([now]), byDay = new Map();
+    const add = (p) => {
+      if (p.sig && seen.has(p.sig)) return;
+      if (p.sig) seen.add(p.sig);
+      const day = localDay(p.at);
+      const cur = byDay.get(day);
+      if (!cur || p.at < cur.at) byDay.set(day, { ...p, day });
+    };
+    S.listBackups().filter((b) => b.mine && b.at).forEach((b) => add({ at: b.at, sig: b.sig, act: 'restore-backup', key: b.at }));
+    S.listDaily().filter((b) => b.mine && b.at).forEach((b) => add({ at: b.at, sig: b.sig, act: 'restore-daily', key: b.at }));
+    if (Array.isArray(ui.cloudCopies)) ui.cloudCopies.forEach((b) => b.at && add({ at: b.at, act: 'restore-cloud', key: b.id }));
+    return [...byDay.values()].sort((a, b) => b.at - a.at).slice(0, 6);
+  }
+  const localDay = (at) => { const d = new Date(at), p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+  /** "Hoy", "Ayer", "lunes 1 dic". */
+  const dayLabel = (at) => {
+    const d = new Date(at), n = daysAgo(localDay(at));
+    return n <= 0 ? 'Hoy, más temprano' : n === 1 ? 'Ayer' : d.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'short' });
   };
-  /** "copia del 20 oct, 21:40" (las copias de versiones viejas no tienen fecha). */
-  const copyName = (at) => (at ? 'copia del ' + new Date(at).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'copia anterior');
 
-  /** Copias automáticas que la app guardó antes de reemplazar datos, con botón para volver a cada una. */
   function backupsCard() {
-    const list = S.listBackups().filter((b) => b.mine);
-    if (!list.length) return '';
+    const inCloud = window.Cloud && Cloud.user;
+    if (inCloud && !ui.cloudCopies) {                  // se piden una vez al abrir Opciones
+      ui.cloudCopies = 'cargando';
+      Cloud.listBackups().then((l) => { ui.cloudCopies = l; if (ui.tab === 'data') render(); },
+        () => { ui.cloudCopies = 'error'; if (ui.tab === 'data') render(); });
+    }
+    const pts = restorePoints();
+    if (!pts.length) return '';
     return `
       <div class="card stack">
-        <h2>Copias automáticas</h2>
-        <p class="muted">La app guarda lo que tenías antes de reemplazar tus datos. Recuperar una copia reemplaza lo de ahora, que a su vez queda como copia.</p>
-        ${list.map((b) => `
-          <button class="block" data-act="restore-backup" data-at="${b.at}">Recuperar ${esc(copyName(b.at))}
-            <small class="muted btn-sub">${b.sessions} sesión(es) · ${b.days} día(s) de rutina${BACKUP_WHY[b.reason] ? ' · ' + BACKUP_WHY[b.reason] : ''}</small></button>`).join('')}
+        <h2>Volver a una fecha anterior</h2>
+        <p class="muted">Si algo se borró o cambió por error, volvé a cómo estaba la app ese día. Lo de ahora queda guardado.</p>
+        ${pts.map((p) => `<button class="block" data-act="${p.act}" data-at="${esc(String(p.key))}" data-id="${esc(String(p.key))}" data-label="${esc(dayLabel(p.at))}">${esc(dayLabel(p.at))}</button>`).join('')}
       </div>`;
   }
 
-  /** Importa solo la rutina desde un texto JSON, con resumen y confirmación. */
+  /** Instrucciones para pasarle a cualquier IA (ChatGPT, Gemini…) junto con la rutina del usuario.
+   *  La IA queda afuera de la app: la app solo copia este texto y lee lo que la persona pega de vuelta. */
+  const AI_RULES = `Reglas:
+1. Devolvé SOLO un bloque de código con el resultado, sin texto adentro ni comentarios.
+2. Respetá la rutina tal cual: mismos días, ejercicios, orden, series y repeticiones. No inventes ni agregues nada. Si algo no se lee o es ambiguo, ponelo en "notes" del ejercicio.
+3. Cada ejercicio: "name", "sets" (número), "reps" (texto), "targetWeight" (kg como número, o null si no figura), "notes" (técnica, descanso, tempo, RIR o lo que diga la rutina).
+4. "reps" es texto libre: "10" = fijas, "12-15" = rango, "30 s" o "1 min" = tiempo.
+5. "muscles": "primary" y "secondary", usando solo estos nombres: ${S.MUSCLES.join(', ')}.
+6. "usesBar": true si se hace con barra y discos (se cargan discos por lado). "usesBricks": true si es una máquina con bloques. Nunca los dos en el mismo ejercicio; si no es ninguno, no los pongas.
+7. DROP SET: en "reps" poné dos números iguales separados por guion: "10-10" = 10 reps con un peso y, sin descansar, otras 10 con menos peso. Si la rutina dice "10+10", escribilo "10-10". Un rango con números distintos ("10-12") es un rango normal, no un drop set. Si las dos partes tienen distintas reps (12 y después 8), poné "12-8" y "Drop set" en "notes". La palabra "drop" en "notes" siempre marca drop set: no la uses en ejercicios que no lo son.
+8. SUPERSERIE (biserie, triserie): los ejercicios van seguidos en la lista del día y todos llevan el mismo "group" (ej. "ss1"); otra superserie del mismo día usa otra marca ("ss2"). Sin "group" el ejercicio va solo. Una superserie necesita 2 o más ejercicios; comparten la cantidad de series y no llevan drop set.
+9. Ejemplo del formato:
+{"routine":{"days":[{"name":"Día 1 · Pecho y tríceps","exercises":[{"name":"Press de banca","sets":4,"reps":"8-10","targetWeight":null,"notes":"","usesBar":true,"muscles":{"primary":["Pecho"],"secondary":["Tríceps","Hombros"]}},{"name":"Extensión de tríceps en polea","sets":3,"reps":"10-10","targetWeight":null,"notes":"Drop set","usesBricks":true,"muscles":{"primary":["Tríceps"],"secondary":[]}},{"name":"Plancha","sets":3,"reps":"30 s","targetWeight":null,"notes":"","group":"ss1","muscles":{"primary":["Core"],"secondary":[]}},{"name":"Elevación de piernas","sets":3,"reps":"12","targetWeight":null,"notes":"","group":"ss1","muscles":{"primary":["Core"],"secondary":[]}}]}]}}`;
+  const aiPromptNew = () => `Te voy a pasar mi rutina de gimnasio (archivo, foto o texto). Pasala al formato de mi app «Rutina Gym».
+${AI_RULES}
+Si entendiste, pedime la rutina.`;
+
+  /** Copia un texto largo (instrucciones para la IA). */
+  async function copyText(text, ok) {
+    try { await navigator.clipboard.writeText(text); toast(ok); }
+    catch (err) { alert('No se pudo copiar en este navegador. Probá desde otro (Safari o Chrome).'); }
+  }
+
+  /** Carga solo la rutina desde el texto que devolvió la IA (o un JSON), con resumen y confirmación. */
   function applyRoutineText(text) {
     try {
       const routine = S.parseRoutineImport(text);
       const nEx = routine.days.reduce((n, d) => n + d.exercises.length, 0);
       const resumen = routine.days.map((d) => `• ${d.name}: ${d.exercises.length} ejercicios${d.exercises.length ? '' : '  ⚠ vacío'}`).join('\n');
-      if (!confirm(`Vas a REEMPLAZAR tu rutina actual por esta:\n\n${resumen}\n\nTotal: ${nEx} ejercicios.\nTu historial NO se modifica y la de ahora queda en Datos → Mis rutinas.\n\n¿Continuar?`)) return;
+      if (!confirm(`Vas a REEMPLAZAR tu rutina actual por esta:\n\n${resumen}\n\nTotal: ${nEx} ejercicios.\nTu historial NO se modifica y la de ahora queda en Opciones → Mis rutinas.\n\n¿Continuar?`)) return;
       S.replaceRoutine(routine);
       ui.pasteOpen = false;
       toast('Rutina actualizada ✓ — revisá las notas marcadas');
       go('routine');
     } catch (err) {
       alert(/JSON válido/.test(err.message)
-        ? 'Ese texto no tiene el formato de rutina de esta app. Pedile a quien te armó la rutina el archivo para esta app (termina en .json) e importalo con "Importar rutina (archivo JSON)".'
-        : 'No se pudo importar la rutina: ' + err.message);
+        ? 'No encontré una rutina en ese texto. Copiá el recuadro que te dio la IA con su botón «Copiar». Si no te dio un recuadro, pedile: «Devolvelo en un solo bloque de código».'
+        : 'No se pudo cargar la rutina: ' + err.message + '\n\nPedile a tu IA que lo corrija y que devuelva la rutina completa en un solo bloque de código.');
     }
   }
 
@@ -1814,7 +1887,7 @@
     if (gated()) { $view.innerHTML = viewLogin(); return; }
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === ui.tab));
     const y = $view.scrollTop;
-    $view.innerHTML = views[ui.tab]();
+    $view.innerHTML = updateBar() + views[ui.tab]();
     if (ui.tab === 'progress') {
       drawChart(); drawSvgCharts();
       $view.scrollTop = y;   // Safari sube la página mientras los gráficos están vacíos
@@ -1822,6 +1895,37 @@
     restSync();
     if (opening) { opening = false; toPending(); }
   }
+
+  /* ---------- actualización automática ----------
+     En el iPhone la app instalada puede quedar abierta días sin recargarse, y una versión vieja seguía
+     usándose hasta cerrarla del todo. Ahora, cada vez que vuelve a primer plano, se fija si hay versión
+     nueva (el nombre de la caché en sw.js). Si la hay y no hay una sesión en curso, se recarga sola; si
+     estás entrenando, aparece un aviso con «Actualizar» (lo cargado ya está guardado). */
+  let runningVersion = null, updateReady = false;
+  const versionOf = () => fetch('sw.js', { cache: 'no-store' }).then((r) => r.text())
+    .then((t) => { const m = /const CACHE = '([^']+)'/.exec(t); return m ? m[1] : null; });
+  function updateBar() {
+    return updateReady ? '<div class="note revisar"><b>Hay una versión nueva de la app.</b> Lo que cargaste ya está guardado.'
+      + '<button class="block" style="margin-top:8px" data-act="app-update">Actualizar ahora</button></div>' : '';
+  }
+  function checkUpdate() {
+    if (!location.protocol.startsWith('http')) return;
+    versionOf().then((v) => {
+      if (!v) return;
+      if (!runningVersion) { runningVersion = v; return; }
+      if (v === runningVersion) return;
+      if (navigator.serviceWorker) navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
+      const busy = S.state.sessions.some((x) => !x.finished) || ui.editId
+        || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+      if (!busy) { location.reload(); return; }
+      if (!updateReady) { updateReady = true; render(); }
+    }).catch(() => { /* sin red: se prueba la próxima vez */ });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    checkUpdate();
+    S.dailyBackup();
+  });
 
   /** Indicador chico arriba a la derecha con el estado de la sincronización. */
   function updateSyncBadge() {
@@ -1834,6 +1938,7 @@
 
   function go(tab) {
     if (tab !== 'train') ui.editId = null;   // salir de Entrenar cierra la edición
+    if (tab === 'data' && ui.tab !== 'data') ui.cloudCopies = null;   // al entrar a Opciones se vuelven a pedir
     ui.tab = tab; ui.sel = null;
     render();
     $view.classList.remove('enter'); void $view.offsetWidth; $view.classList.add('enter');
@@ -2202,6 +2307,28 @@
         btn.closest('[data-mbox]').innerHTML = muscleBox(ex);
         break;
       }
+      case 'split-routine': {
+        const el = document.getElementById('split-date');
+        const date = el && el.value;
+        if (!date) break;
+        if (!confirm(`¿Las sesiones de antes del ${fmtShort(date)} son de tu rutina anterior?\n\nSe guarda una copia automática antes. Se puede ver en «Mis rutinas».`)) break;
+        const r = S.splitRoutineAt(date);
+        toast(r ? `Listo: ${r.before} sesión(es) quedaron con tu rutina anterior` : 'No hay sesiones antes de esa fecha');
+        render();
+        break;
+      }
+      case 'recover-routine-info': {
+        const r = S.recoverRoutineInfo();
+        toast(r ? `Listo: ${r.sessions} sesión(es) vuelven a saber su rutina${r.saved ? ` y volvieron ${r.saved} rutina(s) a «Mis rutinas»` : ''}` : 'No había nada para recuperar');
+        render();
+        break;
+      }
+      case 'recover-extras': {
+        const n = S.recoverExtras();
+        toast(n ? `Listo: ${n} sesión(es) vuelven a ser complemento` : 'No había nada para recuperar');
+        render();
+        break;
+      }
       case 'muscle-back': {                          // reemplazar "Espalda" por la sugerencia de la base
         const id = btn.closest('[data-id]').dataset.id;
         const ex = S.find(S.find(S.state.routine.days, btn.closest('[data-day]').dataset.day).exercises, id);
@@ -2222,6 +2349,25 @@
         S.backup('músculos');
         todo.forEach((x) => { x.muscles = S.backReplacement(x); });
         S.commit(); toast(`Listo: ${todo.length} ejercicio(s) actualizados ✓`); render();
+        break;
+      }
+      case 'equip-ok': {                             // los de este aviso quedan como están
+        const ok = new Set(S.getPref('equipOk') || []);
+        S.equipmentGaps().forEach((g) => ok.add(S.exKey(g.ex.name)));
+        S.setPref('equipOk', [...ok]); render();
+        break;
+      }
+      case 'equip-fill-all': {                       // solo los que están sin barra ni bloques; no hace copia nueva
+        const ok = S.getPref('equipOk') || [];
+        const n = S.fillEquipment((ex) => !ok.includes(S.exKey(ex.name)));
+        toast(n ? `Listo: ${n} ejercicio(s) con su barra o bloques ✓` : 'No había nada para recuperar'); render();
+        break;
+      }
+      case 'muscle-fill-all': {                      // completa los que no tienen músculos; no toca los cargados
+        S.backup('músculos');
+        const n = S.fillMuscles(S.state.routine.days);
+        if (n) S.commit();
+        toast(n ? `Listo: ${n} ejercicio(s) con músculos ✓ — revisalos si querés` : 'No había nada para completar'); render();
         break;
       }
       case 'set-load': {
@@ -2328,18 +2474,27 @@
       case 'prog-sec': ui.progSec = btn.dataset.sec; S.setPref('progSec', ui.progSec); render(); $view.scrollTop = 0; break;
       case 'import-json': document.getElementById('file').click(); break;
       case 'restore-backup': {
-        const at = Number(btn.dataset.at);
-        const b = S.listBackups().find((x) => x.at === at);
-        const now = S.state.sessions.filter((s) => s.finished).length;
-        if (b && confirm(`¿Recuperar la ${copyName(at)}?\n\nTiene ${b.sessions} sesión(es) y ${b.days} día(s) de rutina.\nLo que tenés ahora (${now} sesión(es)) queda guardado como copia.`)) {
-          if (S.restoreBackup(at)) { toast('Copia recuperada ✓'); go('history'); } else alert('No se pudo recuperar esa copia.');
+        if (confirm(`¿Volver a cómo estaba la app: ${btn.dataset.label.toLowerCase()}?\n\nLo de ahora queda guardado.`)) {
+          if (S.restoreBackup(Number(btn.dataset.at))) { toast('Listo ✓'); go('history'); } else alert('No se pudo volver a esa fecha.');
         }
         break;
       }
+      case 'app-update': location.reload(); break;
+      case 'restore-daily': {
+        if (confirm(`¿Volver a cómo estaba la app: ${btn.dataset.label.toLowerCase()}?\n\nLo de ahora queda guardado.`)) {
+          if (S.restoreDaily(Number(btn.dataset.at))) { toast('Listo ✓'); go('history'); } else alert('No se pudo volver a esa fecha.');
+        }
+        break;
+      }
+      case 'restore-cloud': {
+        if (!confirm(`¿Volver a cómo estaba la app: ${btn.dataset.label.toLowerCase()}?\n\nLo de ahora queda guardado.`)) break;
+        Cloud.restoreBackup(btn.dataset.id).then((ok) => { if (ok) { toast('Listo ✓'); go('history'); } else alert('No se pudo volver a esa fecha.'); },
+          () => alert('No se pudo leer esa copia de la nube.'));
+        break;
+      }
       case 'import-routine-file': document.getElementById('file-routine').click(); break;
-      case 'toggle-adj': ui.adjOpen = !ui.adjOpen; ui.adjText = ''; render(); break;
-      case 'apply-adj': applyAdjustText(document.getElementById('adj-text').value); break;
       case 'toggle-paste': ui.pasteOpen = !ui.pasteOpen; render(); break;
+      case 'copy-ai-prompt': copyText(aiPromptNew(), 'Instrucciones copiadas. Pegalas en tu IA y adjuntá tu rutina.'); break;
       case 'apply-paste': applyRoutineText(document.getElementById('paste-json').value); break;
       case 'use-routine': {
         const r = S.savedRoutines().find((x) => x.id === btn.dataset.id);
@@ -2356,7 +2511,7 @@
         break;
       }
       case 'reset-routine':
-        if (confirm('¿Reemplazar tu rutina actual por la de ejemplo? El historial se conserva y la de ahora queda en Datos → Mis rutinas.')) {
+        if (confirm('¿Reemplazar tu rutina actual por la de ejemplo? El historial se conserva y la de ahora queda en Opciones → Mis rutinas.')) {
           try { await S.resetRoutine(); toast('Rutina de ejemplo cargada'); render(); } catch (err) { alert(err.message); }
         }
         break;
@@ -2714,6 +2869,7 @@
 
   S.init()
     .then(() => (window.Cloud ? Cloud.init() : null))
+    .then(() => { S.dailyBackup(); checkUpdate(); })
     .then(render)
     .catch((err) => {
       $view.innerHTML = `<p class="empty">Error al iniciar: ${esc(err.message)}</p>`;
