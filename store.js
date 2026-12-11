@@ -37,7 +37,10 @@
   /** Discos disponibles (kg). Ejercicios "con disco" (vuelos frontales) se hacen con UN disco: solo existen estos pesos. */
   const DISCS = [1.25, 2.5, 5, 10, 15, 20];
   const discsOf = (name) => (/\bdisco\b/i.test(String(name)) ? DISCS : null);
+  // Guías ACSM (Guidelines for Exercise Testing and Prescription, 12.ª ed., cap. 5): subir de 2,5 a 5 % del 1RM por vez.
+  // Se tolera hasta 10 % porque los discos y las mancuernas no dan saltos más chicos.
   const PROG_MAX_JUMP = 0.1;   // salto de peso máximo (fracción) que se sugiere sin haber pasado la meta
+  const DELOAD_AFTER_WEEKS = 3;   // ACSM: bloques de ~4 semanas (2 a 6 según tolerancia): 3 subiendo y la 4.ª de descarga
 
   /* ---------- umbrales de las métricas de Progreso (ajustables) ---------- */
   /** El 1RM estimado solo se calcula con series de hasta estas repeticiones. */
@@ -1492,6 +1495,11 @@
       const passed = `pasaste la meta (${minR} reps, meta ${hi})`;
       const n = (k) => `${k} ${k === 1 ? 'rep' : 'reps'}`;
       if (c != null) {
+        // Regla "2 por 2" del ACSM: subir tras +2 reps sobre lo prescrito en dos sesiones seguidas. Acá, con la capacidad
+        // (reps + RIR): 2 reps de más de una vez, o 1 rep de más en dos sesiones con el mismo peso (reps realmente hechas sobre la meta: sube igual, decisión de Bryan 2026-12-05). El RIR cerca del fallo es más fiable.
+        if (c > hi && c < hi + 2 && minR <= hi && !(prev && prev.weight === cur.weight && ready(prev))) {
+          return Object.assign(out('consolidar', `llegaste a ${hi} con ${n(c - hi)} de reserva: una vez más antes de subir (regla 2 por 2 del ACSM)`), { plus: true });
+        }
         if (c > hi) return Object.assign(out('subir', minR > hi ? passed + (c > minR ? ` con ${n(c - minR)} de reserva` : '')
           : `llegaste a ${hi} con ${n(c - hi)} de reserva`), { fit: fit(c) });
         return out('consolidar', lo < hi ? 'llegaste al tope del rango, pero al límite (RIR 0)' : 'completaste todo, pero al límite (RIR 0)');
@@ -1511,6 +1519,32 @@
         && prev.avg < hist[hist.length - 3].avg) return Object.assign(r, { verdict: 'retroceso', why: 'bajan las reps dos veces seguidas, al límite' });
     if (n >= PROG_STALL_SESSIONS && !easy(cur)) return Object.assign(r, { verdict: 'estancado', why: `${n} sesiones con el mismo peso sin sumar reps` });
     return r;
+  }
+
+  /** Descanso entre series sugerido según las reps de la tarjeta (ACSM, tabla 5.7), o null. */
+  function restSuggest(repsText) {
+    const r = repRange(String(repsText ?? '').trim(), null);
+    const hi = r ? r[1] : null;
+    if (!(hi > 0)) return null;
+    return hi <= 6 ? '2 a 5 min' : hi >= 15 ? '30 s a 1 min' : '90 s a 3 min';
+  }
+
+  /** ¿Toca una descarga? Semanas seguidas entrenadas sin una sesión de descarga (ACSM: bloques de ~4 semanas).
+   *  { weeks } si hay DELOAD_AFTER_WEEKS o más, si no null. Una semana sin sesiones corta la cuenta. */
+  function deloadDue() {
+    const weeks = new Map();   // lunes de la semana → ¿hubo una sesión de descarga?
+    sortedSessions().filter((s) => s.finished && !s.extra).forEach((s) => {
+      const w = weekStart(s.date);
+      weeks.set(w, !!weeks.get(w) || !!s.deload);
+    });
+    const prevWeek = (w) => {
+      const [y, m, d] = w.split('-').map(Number), dt = new Date(y, m - 1, d - 7), p = (x) => String(x).padStart(2, '0');
+      return dt.getFullYear() + '-' + p(dt.getMonth() + 1) + '-' + p(dt.getDate());
+    };
+    let w = weekStart(todayStr()), n = 0;
+    if (!weeks.has(w)) w = prevWeek(w);   // esta semana todavía sin entrenar: se mira desde la anterior
+    while (weeks.has(w) && !weeks.get(w)) { n++; w = prevWeek(w); }
+    return n >= DELOAD_AFTER_WEEKS ? { weeks: n } : null;
   }
 
   /** Lunes (YYYY-MM-DD) de la semana de una fecha. */
@@ -2128,7 +2162,7 @@
     e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, dayMuscles, DAY_THIRD_MIN, DAY_FULL_MIN, sessionMinutes,
     mergeRemoteExtras, bodyweightSeries, bodyweightAt, setBodyweight, deleteBodyweight, normBodyweights, setSessionBodyweight, setSessionExtra, setSessionDeload, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
     isDropExercise, blankDrop, setVolume, groupRuns, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
-    bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
+    bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, restSuggest, deloadDue, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,
