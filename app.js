@@ -231,7 +231,9 @@
         <span>${esc(d.name)}${dayMusclesText(d) ? `<small class="day-muscles">${esc(dayMusclesText(d))}</small>` : ''}<small>${d.exercises.length} ejercicios${when(d)}</small></span>
         ${ICON.chevron}
       </button>`).join('');
-    return `<h1>¿Qué día entrenás?</h1>${tourCard}${exampleNote()}${hero}${others ? `<div class="card daylist">${others}</div>` : ''}`;
+    const dl = S.deloadDue();
+    const deloadNote = dl ? `<div class="note"><b>Toca una descarga:</b> llevás ${dl.weeks} semanas seguidas entrenando sin una. Las guías del ACSM proponen bloques de unas 4 semanas, con la última más liviana (menos series o menos peso). Al empezar la sesión, marcá «Semana de descarga».</div>` : '';
+    return `<h1>¿Qué día entrenás?</h1>${tourCard}${exampleNote()}${deloadNote}${hero}${others ? `<div class="card daylist">${others}</div>` : ''}`;
   }
 
   /** ¿La rutina es todavía la de fábrica (ejemplo.json, o rutina.json en instalaciones viejas) y nunca
@@ -280,13 +282,14 @@
       if (p.verdict === 'volver') return { w: down, reps: lo };
     }
     // Salto grande (>10 % del peso, típico de mancuernas livianas) sin haber pasado la meta: antes que subir, una rep más.
-    if (!p.drop && p.verdict === 'subir' && p.fit == null && !discs && step / p.weight > S.PROG_MAX_JUMP) return { w: p.weight, reps: hi + 1, micro: true };
+    if (!p.drop && p.verdict === 'subir' && (p.fit == null || p.fit < p.weight + step) && !discs && step / p.weight > S.PROG_MAX_JUMP) return { w: p.weight, reps: hi + 1, micro: true };
     if (p.drop) return { w: p.weight + (p.verdict !== 'subir' ? 0 : step), reps: lo };
     // Si sobraron reps, el salto puede ser más de un escalón (p.fit, con tope); nunca menos de uno.
     if (p.verdict === 'subir') return { w: Math.max(p.weight + step, Math.floor((p.fit || 0) / step) * step), reps: lo };
     if (p.verdict === 'volver') return { w: Math.max(step, Math.floor((p.weight * p.back) / step) * step), reps: lo };
     // Mismo peso: si sobró resto (reps + RIR), apuntá a eso dejando 1 de reserva; nunca menos de +1 ni más que el tope.
     if (p.verdict === 'reps' || p.verdict === 'estancado') return { w: p.weight, reps: p.next ?? Math.min(hi, minR + 1) };
+    if (p.verdict === 'consolidar' && p.plus) return { w: p.weight, reps: hi + 1 };   // 2 por 2 (ACSM): primero reps de más
     if (p.verdict === 'consolidar' || p.verdict === 'retroceso') return { w: p.weight, reps: lo < hi ? Math.min(hi, Math.max(lo, minR)) : Math.min(hi, minR + 1) };
     return null;
   }
@@ -324,7 +327,7 @@
     const txt = p.drop ? dropText(p, g.w, who) : {
       subir: g.micro ? `<b>${who}Antes de subir, una rep más:</b> probá ${goal}. Con ${fmt(p.weight)} ${unit()} el próximo salto (${fmt(step)} ${unit()}) es de más del ${Math.round(S.PROG_MAX_JUMP * 100)} % del peso. Subí cuando salgan ${hi + 1} reps en todas las series.` : `<b>${who}Listo para subir:</b> probá ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}.`,
       volver: `<b>${who}Volviendo de un parate:</b> hace ${p.days} días que no lo hacés. Arrancá con ${goal}, un poco menos que la última vez (${fmt(p.weight)} ${unit()}), y subí la próxima si sale cómodo.`,
-      consolidar: `<b>${who}Repetí el peso:</b> ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}. Subí cuando ${goalTop} con al menos 1 rep de reserva.`,
+      consolidar: p.plus ? `<b>${who}Sumá una rep antes de subir:</b> probá ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}. Con ${hi + 1} reps en todas las series, subís.` : `<b>${who}Repetí el peso:</b> ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}. Subí cuando ${goalTop} con al menos 1 rep de reserva.`,
       reps: `<b>${who}Objetivo:</b> ${goal} (${lo < hi ? `rango ${lo}-${hi}` : `meta ${p.sets}×${hi}`}). ${g.reps > Math.min(...p.reps) + 1 ? 'La última vez te sobraron reps (RIR): apuntá más alto. ' : ''}Primero reps, después peso.`,
       estancado: `<b>${who}Estancado:</b> ${p.sessions} sesiones con ${fmt(p.weight)} ${unit()} sin sumar reps. No subas el peso: buscá ${goal}, descansá más entre series o hacé una semana más liviana.${rir}`,
       retroceso: `<b>${who}Bajaron tus reps</b> dos sesiones seguidas, al límite: posible cansancio. Repetí ${goal} o hacé una semana más liviana.`,
@@ -405,8 +408,9 @@
 
   /** Barra y calentamiento juntos, justo antes de las series (lo último que se mira antes de empezar). */
   function prepBlock(ex, i, warm) {
-    const bar = barPicker(ex, i);
-    return bar || warm ? `<div class="prep">${bar}${warm}</div>` : '';
+    const bar = barPicker(ex, i), rest = S.opt('rest') ? S.restSuggest(ex.target && ex.target.reps) : null;
+    const restP = rest ? `<p class="prev warmup rest-hint"><b>Descanso sugerido:</b> ${rest} entre series</p>` : '';
+    return bar || warm || restP ? `<div class="prep">${bar}${warm}${restP}</div>` : '';
   }
 
   /** Esfuerzo del ejercicio (RPE 1-10). Solo si la opción está prendida. */
