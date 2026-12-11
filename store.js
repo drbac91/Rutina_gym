@@ -236,6 +236,7 @@
       dayId: String(s.dayId || ''),
       dayName: String(s.dayName || ''),
       ...(s.routineId ? { routineId: String(s.routineId) } : {}),   // rutina con la que se hizo (opcional)
+      ...(s.deload === true ? { deload: true } : {}),   // semana de descarga: no cuenta para decidir si subir (opcional)
       ...(s.extra === true ? { extra: true } : {}),   // complemento de otra sesión: no cuenta como día del ciclo (opcional)
       finished: s.finished !== false,
       exercises: (Array.isArray(s.exercises) ? s.exercises : []).map((ex) => {
@@ -1210,7 +1211,7 @@
       .reduce((out, s) => {
         const v = sessionVolume(s), base = out[out.length - 1];
         if (s.extra && base) base.volume = round2(base.volume + v);
-        else out.push({ date: s.date, volume: round2(v), skipped: stillSkipped(s) });
+        else out.push({ date: s.date, volume: round2(v), skipped: stillSkipped(s), ...(s.deload ? { deload: true } : {}) });
         return out;
       }, []);
   };
@@ -1436,7 +1437,7 @@
   function progressionOf(key, drop) {
     let hist = [];
     sortedSessions().forEach((s) => {
-      if (!s.finished) return;
+      if (!s.finished || s.deload) return;   // la descarga no se compara: es liviana a propósito
       const ex = s.exercises.find((e) => exKey(e.name) === key);
       const w = ex && workSets(ex);
       if (w) hist.push(Object.assign(w, { date: s.date, target: ex.target.reps, sets: ex.target.sets || ex.sets.length, drop: ex.drop,
@@ -1745,6 +1746,11 @@
    *  quedan en la sesión solo los ejercicios pendientes (`pendingFor`); los demás se quitan si no tienen
    *  series hechas. Devuelve los nombres pendientes (o null si no había nada y la sesión quedó como estaba).
    *  Desmarcar no vuelve a poner lo quitado. */
+  /** Marca (o desmarca) una sesión como de descarga: queda fuera de la doble progresión. */
+  function setSessionDeload(s, on) {
+    if (on) s.deload = true; else delete s.deload;
+    commit();
+  }
   function setSessionExtra(s, on) {
     delete s.extra;
     let pending = null;
@@ -2120,7 +2126,7 @@
     exKey, joinExercises, splitExercise, aliasesOf, normAliases,
     BARS, BRICK_KG, MUSCLES, LEGACY_MUSCLES, BACK_MUSCLES, E1RM_MAX_REPS, SECONDARY_MUSCLE_FACTOR, EFFECTIVE_RIR_MAX,
     e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, dayMuscles, DAY_THIRD_MIN, DAY_FULL_MIN, sessionMinutes,
-    mergeRemoteExtras, bodyweightSeries, bodyweightAt, setBodyweight, deleteBodyweight, normBodyweights, setSessionBodyweight, setSessionExtra, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
+    mergeRemoteExtras, bodyweightSeries, bodyweightAt, setBodyweight, deleteBodyweight, normBodyweights, setSessionBodyweight, setSessionExtra, setSessionDeload, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
     isDropExercise, blankDrop, setVolume, groupRuns, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
     bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
