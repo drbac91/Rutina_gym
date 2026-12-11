@@ -549,7 +549,7 @@
       </div>` : '';
     return `
       ${back}
-      <h1>${esc(s.dayName || 'Sesión')} ${editing ? '<span class="badge">editando</span>' : ''}${helpBtn('session')}</h1>
+      <h1>${esc(s.dayName || 'Sesión')} ${editing ? '<span class="badge">editando</span>' : ''}${s.deload ? ' <span class="badge">descarga</span>' : ''}${helpBtn('session')}</h1>
       ${stale}
       <div class="date-row">
         <label for="s-date">Fecha</label>
@@ -557,6 +557,8 @@
       </div>
       ${s.extra || (editing && s.finished) || (!s.finished && !stale && S.pendingFor(s)) ? `<label class="opt"><span><b>Es un complemento</b><small>Ejercicios que quedaron sin hacer en este ciclo. No cuenta como un día más.</small></span>
         <input type="checkbox" data-f="extra"${s.extra ? ' checked' : ''}></label>` : ''}
+      <label class="opt"><span><b>Semana de descarga</b><small>Más liviana a propósito. No cuenta para decidir cuándo subir peso: la próxima sesión se compara con la última normal.</small></span>
+        <input type="checkbox" data-f="deload"${s.deload ? ' checked' : ''}></label>
       <div class="sess-bar" id="sess-bar">${sessBarHtml(s)}</div>
       ${helpBox('session', 'Marcá con ✓ cada serie que terminás. Al final te pregunto qué hacer con las que queden sin ✓.' + (S.opt('rir') ? ' <b>RIR</b> (opcional) = cuántas repeticiones más podrías haber hecho.' : ''))}
       ${exCards || '<p class="empty">Esta sesión no tiene ejercicios.</p>'}
@@ -2637,6 +2639,11 @@ Si entendiste, pedime la rutina.`;
     if (el.dataset.f === 'date') {
       const s = currentSession();
       if (s && el.value) { s.date = el.value; S.commit(); }
+      return;
+    }
+    if (el.dataset.f === 'deload') {
+      const s = currentSession();
+      if (s) { S.setSessionDeload(s, el.checked); toast(el.checked ? 'Descarga: no cuenta para subir de peso' : 'Vuelve a contar para la progresión'); }
       return;
     }
     if (el.dataset.f === 'extra') {
