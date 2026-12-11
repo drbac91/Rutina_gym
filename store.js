@@ -34,6 +34,10 @@
   const BARS = [25, 20, 17.5, 7.5];
   /** Peso de cada bloque de las máquinas (kg). */
   const BRICK_KG = 5;
+  /** Discos disponibles (kg). Ejercicios "con disco" (vuelos frontales) se hacen con UN disco: solo existen estos pesos. */
+  const DISCS = [1.25, 2.5, 5, 10, 15, 20];
+  const discsOf = (name) => (/\bdisco\b/i.test(String(name)) ? DISCS : null);
+  const PROG_MAX_JUMP = 0.1;   // salto de peso máximo (fracción) que se sugiere sin haber pasado la meta
 
   /* ---------- umbrales de las métricas de Progreso (ajustables) ---------- */
   /** El 1RM estimado solo se calcula con series de hasta estas repeticiones. */
@@ -794,9 +798,9 @@
 
   /** Series de calentamiento sugeridas antes de un peso de trabajo: [{ w, reps }]. Solo se muestran,
    *  nunca se guardan. mode 'bar' (bar = peso de la barra), 'bricks' o 'plain'; step = salto de carga. */
-  function warmupRamp(work, mode, bar, step) {
+  function warmupRamp(work, mode, bar, step, discs) {
     if (!(work > 0)) return [];
-    const fit = (w) => mode === 'bar' ? bar + 2 * Math.floor((w - bar) / 2 / 1.25) * 1.25   // discos de a 1,25 por lado
+    const fit = (w) => discs ? ([...discs].reverse().find((d) => d <= w) ?? 0) : mode === 'bar' ? bar + 2 * Math.floor((w - bar) / 2 / 1.25) * 1.25   // discos de a 1,25 por lado
       : mode === 'bricks' ? Math.floor(w / BRICK_KG) * BRICK_KG : Math.floor(w / step) * step;
     const out = mode === 'bar' && bar > 0 && bar <= work * 0.6 ? [{ w: bar, reps: 10 }] : [];
     for (const [pct, reps] of [[0.5, 8], [0.7, 5], [0.85, 3]]) {
@@ -2118,7 +2122,7 @@
     e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, dayMuscles, DAY_THIRD_MIN, DAY_FULL_MIN, sessionMinutes,
     mergeRemoteExtras, bodyweightSeries, bodyweightAt, setBodyweight, deleteBodyweight, normBodyweights, setSessionBodyweight, setSessionExtra, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
     isDropExercise, blankDrop, setVolume, groupRuns, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
-    bricksTotal, bricksOf, warmupRamp, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
+    bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,

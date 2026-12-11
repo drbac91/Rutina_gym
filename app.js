@@ -273,6 +273,14 @@
   function progGoal(ex, p) {
     const [lo, hi] = p.range, minR = Math.min(...p.reps);
     const step = loadMode(ex) === 'bricks' ? S.BRICK_KG : unit() === 'lb' ? 5 : 2.5;
+    const discs = S.discsOf(ex.name);
+    if (discs) {   // un solo disco por vez: solo existen esos pesos
+      const up = discs.find((d) => d > p.weight) ?? p.weight, down = [...discs].reverse().find((d) => d <= p.weight * p.back) ?? discs[0];
+      if (p.verdict === 'subir') return { w: up, reps: lo };
+      if (p.verdict === 'volver') return { w: down, reps: lo };
+    }
+    // Salto grande (>10 % del peso, típico de mancuernas livianas) sin haber pasado la meta: antes que subir, una rep más.
+    if (!p.drop && p.verdict === 'subir' && p.fit == null && !discs && step / p.weight > S.PROG_MAX_JUMP) return { w: p.weight, reps: hi + 1, micro: true };
     if (p.drop) return { w: p.weight + (p.verdict !== 'subir' ? 0 : step), reps: lo };
     // Si sobraron reps, el salto puede ser más de un escalón (p.fit, con tope); nunca menos de uno.
     if (p.verdict === 'subir') return { w: Math.max(p.weight + step, Math.floor((p.fit || 0) / step) * step), reps: lo };
@@ -304,7 +312,7 @@
     if (!g) return '';
     const who = withName ? esc(ex.name) + ': ' : '';
     const attrs = `data-stall="${i}" data-named="${withName ? 1 : ''}"`;
-    const [lo, hi] = p.range, mode = loadMode(ex);
+    const [lo, hi] = p.range, mode = loadMode(ex), step = unit() === 'lb' ? 5 : 2.5;
     const ok = ex.sets.filter((st) => st.done && st.weight >= g.w && st.reps >= g.reps && (!p.drop || (st.drop && st.drop.reps >= p.drop.reps)));
     // Con número fijo o drop set, el objetivo es de todas las series; con rango escrito alcanza una.
     if (ok.length >= (lo < hi ? 1 : ex.sets.length)) return `<div class="note stall-ok" ${attrs}><b>${who}Objetivo cumplido:</b> ${fmt(ok[0].weight)} ${unit()} × ${g.reps}${p.drop ? ' + ' + p.drop.reps : ''}${lo < hi ? '' : ' en todas las series'}</div>`;
@@ -314,7 +322,7 @@
     const rir = p.effort ? '' : ' Anotá el RIR para un consejo más preciso.';
     const goalTop = lo < hi ? `llegues a ${hi}` : `completes ${p.sets}×${hi}`;
     const txt = p.drop ? dropText(p, g.w, who) : {
-      subir: `<b>${who}Listo para subir:</b> probá ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}.`,
+      subir: g.micro ? `<b>${who}Antes de subir, una rep más:</b> probá ${goal}. Con ${fmt(p.weight)} ${unit()} el próximo salto (${fmt(step)} ${unit()}) es de más del ${Math.round(S.PROG_MAX_JUMP * 100)} % del peso. Subí cuando salgan ${hi + 1} reps en todas las series.` : `<b>${who}Listo para subir:</b> probá ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}.`,
       volver: `<b>${who}Volviendo de un parate:</b> hace ${p.days} días que no lo hacés. Arrancá con ${goal}, un poco menos que la última vez (${fmt(p.weight)} ${unit()}), y subí la próxima si sale cómodo.`,
       consolidar: `<b>${who}Repetí el peso:</b> ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}. Subí cuando ${goalTop} con al menos 1 rep de reserva.`,
       reps: `<b>${who}Objetivo:</b> ${goal} (${lo < hi ? `rango ${lo}-${hi}` : `meta ${p.sets}×${hi}`}). ${g.reps > Math.min(...p.reps) + 1 ? 'La última vez te sobraron reps (RIR): apuntá más alto. ' : ''}Primero reps, después peso.`,
@@ -348,7 +356,7 @@
     if (mode === 'bar' && ex.bar == null) return '';   // sin barra elegida no se puede armar
     const p = S.progressionOf(S.exKey(ex.name), !!ex.drop), g = p && progGoal(ex, p);
     const work = g && p.verdict === 'volver' ? g.w : Math.max(g ? g.w : 0, ...ex.sets.map((st) => st.weight || 0));
-    const ramp = S.warmupRamp(work, mode, ex.bar, unit() === 'lb' ? 5 : 2.5);
+    const ramp = S.warmupRamp(work, mode, ex.bar, unit() === 'lb' ? 5 : 2.5, S.discsOf(ex.name));
     if (!ramp.length) return '';
     const load = ({ w }) => mode === 'bar' ? (w === ex.bar ? 'barra sola' : `${fmt((w - ex.bar) / 2)} por lado`)
       : mode === 'bricks' ? `${fmt(w / S.BRICK_KG)} bloques` : `${fmt(w)} ${unit()}`;
@@ -378,10 +386,9 @@
         <div class="ex-head"><h3>${esc(ex.name)}${ex.drop ? helpBtn('drop') : ''}</h3><span class="target">${targetText(ex)}</span></div>
         ${howBtn(ex.name)}
         ${swapNote(ex)}${exerciseNote(s, i)}
-        <p class="prev">${prevText(s, ex)}</p>
         ${stallNote(s, i)}${skipNote(s, ex)}
-        ${barPicker(ex, i)}
-        ${warmupNote(s, ex)}
+        <p class="prev">${prevText(s, ex)}</p>
+        ${prepBlock(ex, i, warmupNote(s, ex))}
         ${ex.drop ? helpBox('drop', '↳ <b>Drop set:</b> cada serie tiene una segunda parte sin descanso, con menos peso.') : ''}
         <div class="set-head"><span>#</span><span>${weightHead(ex)}</span><span>${S.opt('rir') ? 'reps · RIR' : 'reps'}</span><span></span><span></span></div>
         ${ex.sets.map((st, j) => setRow(st, j, ex)).join('')}
@@ -394,6 +401,12 @@
         ${rpeRow(ex)}
         ${commentBox(ex)}
       </section>`;
+  }
+
+  /** Barra y calentamiento juntos, justo antes de las series (lo último que se mira antes de empezar). */
+  function prepBlock(ex, i, warm) {
+    const bar = barPicker(ex, i);
+    return bar || warm ? `<div class="prep">${bar}${warm}</div>` : '';
   }
 
   /** Esfuerzo del ejercicio (RPE 1-10). Solo si la opción está prendida. */
@@ -2820,6 +2833,20 @@ Si entendiste, pedime la rutina.`;
     });
     visualViewport.addEventListener('scroll', stickTop);
   }
+
+  /* Girar el teléfono: iOS puede dejar la página o el visualViewport corridos y la barra de series queda
+     detrás del notch. Al terminar de girar se vuelve todo a su lugar (sin teclado abierto). */
+  const afterRotate = () => setTimeout(() => {
+    if (editing()) return;
+    document.documentElement.style.setProperty('--vvt', '0px');
+    window.scrollTo(0, 0);
+    document.body.classList.remove('kb');
+    const bar = document.querySelector('.sess-bar');
+    if (bar) { bar.style.position = 'relative'; void bar.offsetHeight; bar.style.position = ''; }   // obliga a recalcular el sticky
+    stickTop();
+  }, 350);
+  window.addEventListener('orientationchange', afterRotate);
+  if (screen.orientation) screen.orientation.addEventListener('change', afterRotate);
 
   $view.addEventListener('focusout', () => {
     if (!renderPending) return;
