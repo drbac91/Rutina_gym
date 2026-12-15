@@ -707,6 +707,8 @@ button.pal[aria-checked="true"] { color: var(--text); font-weight: 600; }
 .ex.min { position: relative; }
 .ex.min > :not(.ex-head) { display: none; }
 .ex.min .fold::after { content: ""; position: absolute; inset: 0; }   /* toda la tarjeta plegada se toca */
+/* Sin la animación de "apretado": al achicarse el botón, la zona de arriba se achicaba con él y el toque fuera del nombre se perdía. */
+.ex.min .fold, .ex.min .fold:active { transform: none; }
 article details > summary, .sec > summary { list-style: none; cursor: pointer; }
 article details > summary::-webkit-details-marker, .sec > summary::-webkit-details-marker { display: none; }
 article details > summary p { margin-bottom: 0; }

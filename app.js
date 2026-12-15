@@ -798,6 +798,13 @@
 
   /** Una serie sin ✓ que se puede guardar como hecha: tiene reps y, si lleva barra, la barra está elegida. */
   const markable = (ex, st) => setValid(st) && !(ex.usesBar && ex.bar == null);
+  /** Aviso de series que se van a marcar sin peso (o en 0), si ese ejercicio lleva peso: sin historial o con peso antes. */
+  function noWeight(s, ex, sts) {
+    const last = S.lastEntry(ex.name, s.id, s.dayId);
+    const usesWeight = !last || last.sets.some((x) => x.weight > 0);
+    const n = sts.filter((st) => !(st.weight > 0)).length;
+    return usesWeight && n ? [`${ex.name}: ${n} serie(s) sin peso`] : [];
+  }
 
   /** Cuenta las series: con ✓, cargadas sin ✓ (se pueden guardar) y vacías (sin reps).
    *  "where" = "Press inclinado (3) · Aperturas (4)": dónde quedaron las cargadas sin ✓. */
@@ -877,7 +884,10 @@
     if (choice === 'all' || choice === 'started') {
       // 'started': solo en los ejercicios que tienen alguna ✓
       const exs = live.exercises.filter((ex) => choice === 'all' || ex.sets.some((st) => st.done));
-      const lines = exs.flatMap((ex) => warnings(live, ex, ex.sets.filter((st) => !st.done && markable(ex, st))));
+      const lines = exs.flatMap((ex) => {
+        const toMark = ex.sets.filter((st) => !st.done && markable(ex, st));
+        return [...noWeight(live, ex, toMark), ...warnings(live, ex, toMark)];
+      });
       if (!okToMark(lines)) return;
       exs.forEach((ex) => { ex.sets.forEach((st) => { if (!st.done && markable(ex, st)) st.done = true; }); syncEx(ex); });
     }
@@ -2277,10 +2287,7 @@ Si entendiste, pedime la rutina.`;
           if (c.exs.some((e) => e.usesBar && e.bar == null)) { toast('Primero elegí la barra (arriba)'); break; }
           const lines = c.exs.flatMap((e) => {
             const toMark = e.sets.filter((st) => !st.done && setValid(st));
-            const last = S.lastEntry(e.name, c.s.id, c.s.dayId);
-            const usesWeight = !last || last.sets.some((x) => x.weight != null);   // sin historial o con peso antes
-            const noW = toMark.filter((st) => st.weight == null).length;
-            return [...(usesWeight && noW ? [`${e.name}: ${noW} serie(s) sin peso`] : []), ...warnings(c.s, e, toMark)];
+            return [...noWeight(c.s, e, toMark), ...warnings(c.s, e, toMark)];
           });
           if (!okToMark(lines)) break;
           let skipped = 0;
