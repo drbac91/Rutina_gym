@@ -289,8 +289,18 @@
     return `${t.sets || ex.sets.length}×${esc(t.reps)}${t.weight != null ? ' · ' + fmt(t.weight) + ' ' + unit() : ''}`;
   };
 
-  /** Objetivo de hoy según la doble progresión: { w, reps } o null. */
+  /** Objetivo de hoy: { w, reps, list } o null. Con el mismo peso, a ninguna serie se le pide menos de lo que
+   *  ya hizo: `list` trae la meta serie por serie (la floja sube, las otras se sostienen). */
   function progGoal(ex, p) {
+    const g = goalFor(ex, p);
+    if (g && !p.drop && g.w === p.weight) g.list = Array.from({ length: p.sets }, (_, j) => Math.max(g.reps, p.reps[j] || 0));
+    return g;
+  }
+  const goalReps = (g, j) => (g.list && g.list[j]) || g.reps;
+  const repsText = (g) => (g.list && g.list.some((r) => r !== g.list[0]) ? g.list.join(' · ') : goalReps(g, 0));
+
+  /** Peso y reps según la doble progresión, sin mirar serie por serie. */
+  function goalFor(ex, p) {
     const [lo, hi] = p.range, minR = Math.min(...p.reps);
     const step = loadMode(ex) === 'bricks' ? S.BRICK_KG : unit() === 'lb' ? 5 : 2.5;
     const discs = S.discsOf(ex.name);
@@ -335,12 +345,12 @@
     const who = withName ? esc(ex.name) + ': ' : '';
     const attrs = `data-stall="${i}" data-named="${withName ? 1 : ''}"`;
     const [lo, hi] = p.range, mode = loadMode(ex), step = unit() === 'lb' ? 5 : 2.5;
-    const ok = ex.sets.filter((st) => st.done && st.weight >= g.w && st.reps >= g.reps && (!p.drop || (st.drop && st.drop.reps >= p.drop.reps)));
+    const ok = ex.sets.filter((st) => st.done && st.weight >= g.w && st.reps >= goalReps(g, ex.sets.indexOf(st)) && (!p.drop || (st.drop && st.drop.reps >= p.drop.reps)));
     // Con número fijo o drop set, el objetivo es de todas las series; con rango escrito alcanza una.
-    if (ok.length >= (lo < hi ? 1 : ex.sets.length)) return `<div class="note stall-ok" ${attrs}><b>${who}Objetivo cumplido:</b> ${fmt(ok[0].weight)} ${unit()} × ${g.reps}${p.drop ? ' + ' + p.drop.reps : ''}${lo < hi ? '' : ' en todas las series'}</div>`;
+    if (ok.length >= (lo < hi ? 1 : ex.sets.length)) return `<div class="note stall-ok" ${attrs}><b>${who}Objetivo cumplido:</b> ${fmt(ok[0].weight)} ${unit()} × ${repsText(g)}${p.drop ? ' + ' + p.drop.reps : ''}${lo < hi ? '' : ' en todas las series'}</div>`;
     const bar = mode === 'bar' && ex.bar != null ? ex.bar : 0;
     const how = bar ? ` (${fmt((g.w - bar) / 2)} por lado)` : mode === 'bricks' ? ` (${fmt(g.w / S.BRICK_KG)} bloques)` : '';
-    const goal = `<b>${fmt(g.w)} ${unit()} × ${g.reps}</b>${how}`;
+    const goal = `<b>${fmt(g.w)} ${unit()} × ${repsText(g)}</b>${how}`;
     const rir = p.effort ? '' : ' Anotá el RIR para un consejo más preciso.';
     const goalTop = lo < hi ? `llegues a ${hi}` : `completes ${p.sets}×${hi}`;
     const txt = p.drop ? dropText(p, g.w, who, g.micro) : {
@@ -353,7 +363,7 @@
     }[p.verdict];
     if (!txt) return '';
     // Un toque carga lo aconsejado en las series sin ✓ (sin marcarlas): nada se anota hasta que las hagas.
-    const use = mode === 'bar' && ex.bar == null ? '' : `<button class="use-goal" data-act="use-goal" data-i="${i}">Usar ${fmt(g.w)} ${unit()} × ${g.reps}</button>`;
+    const use = mode === 'bar' && ex.bar == null ? '' : `<button class="use-goal" data-act="use-goal" data-i="${i}">Usar ${fmt(g.w)} ${unit()} × ${repsText(g)}</button>`;
     const warn = ['estancado', 'retroceso'].includes(p.verdict) || (p.verdict === 'consolidar' && /debajo|todavía/.test(p.why));
     return `<div class="note ${warn ? 'revisar' : ''}" ${attrs}>${txt}${use}</div>`;
   }
@@ -425,7 +435,7 @@
         <p class="prev">${prevText(s, ex)}</p>
         ${prepBlock(ex, i, warmupNote(s, ex))}
         ${ex.drop ? helpBox('drop', '↳ <b>Drop set:</b> cada serie tiene una segunda parte sin descanso, con menos peso.') : ''}
-        <div class="set-head"><span>#</span><span>${weightHead(ex)}</span><span>${S.opt('rir') ? 'reps · RIR' : 'reps'}</span><span></span><span></span></div>
+        <div class="set-head"><span>#</span><span>${weightHead(ex)}</span><span>reps</span><span></span><span></span></div>
         ${ex.sets.map((st, j) => setRow(st, j, ex)).join('')}
         <div class="row" style="margin-top:8px">
           <button data-act="add-set">+ Serie</button>
@@ -2214,9 +2224,9 @@ Si entendiste, pedime la rutina.`;
         if (!g) break;
         const before = JSON.stringify(ex.sets), mode = loadMode(ex), step = unit() === 'lb' ? 5 : 2.5;
         const val = (w) => (mode === 'bar' ? Math.round(((w - ex.bar) / 2) * 100) / 100 : mode === 'bricks' ? Math.round(w / S.BRICK_KG) : w);
-        ex.sets.forEach((st) => {
+        ex.sets.forEach((st, j) => {
           if (st.done) return;
-          setWeight(st, ex, LOAD_KEY[mode], val(g.w)); st.reps = g.reps;
+          setWeight(st, ex, LOAD_KEY[mode], val(g.w)); st.reps = goalReps(g, j);
           if (p.drop && p.drop.weight != null) {
             setWeight(st, ex, 'd' + LOAD_KEY[mode], val(p.drop.weight + (p.verdict === 'subir' && !g.micro ? step : 0))); st.drop.reps = p.drop.reps;
           }
