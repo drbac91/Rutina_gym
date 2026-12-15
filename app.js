@@ -237,13 +237,13 @@
     return `<h1>¿Qué día entrenás?</h1>${tourCard}${exampleNote()}${deloadNote}${hero}${others ? `<div class="card daylist">${others}</div>` : ''}`;
   }
 
-  /** ¿La rutina es todavía la de fábrica (ejemplo.json, o rutina.json en instalaciones viejas) y nunca
+  /** ¿La rutina es todavía la de fábrica (ejemplo.json) y nunca
    *  se entrenó? Compara días y ejercicios por nombre. */
   function isExampleRoutine() {
     if (S.state.sessions.some((s) => s.finished)) return false;
     const sig = (days) => JSON.stringify(days.map((d) => d.exercises.map((e) => S.normName(e.name))));
     const mine = sig(S.state.routine.days);
-    return [window.EXAMPLE_DATA, window.SEED_DATA].some((d) => d && sig(d.routine.days) === mine);
+    return !!window.EXAMPLE_DATA && sig(window.EXAMPLE_DATA.routine.days) === mine;
   }
   const exampleNote = () => (isExampleRoutine()
     ? `<div class="note"><b>Esta es una rutina de ejemplo.</b> Cambiala en la pestaña Rutina o cargá la tuya en Opciones → Cargar tu rutina. Tocá un día para empezar a anotar.</div>`
@@ -1621,6 +1621,7 @@
       <p>${esc(Cloud.user.email)}</p>
       <p class="muted">${STATUS_TXT[Cloud.status] || ''}</p>
       ${Cloud.lastError ? `<p class="err">${esc(Cloud.lastError)}</p>` : ''}
+      ${Cloud.backupError ? '<p class="err">La copia semanal en la nube no se pudo guardar. Exportá una copia desde acá, en Opciones.</p>' : ''}
       <button class="block" data-act="logout">Cerrar sesión</button></div>`;
   }
 
