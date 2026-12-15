@@ -81,7 +81,7 @@
     }
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), action ? 5000 : 2600);
+    toastTimer = setTimeout(() => t.classList.remove('show'), action ? 10000 : 2600);
   }
 
   /** Por encima de esto, antes de marcar se pregunta "¿seguro?" (casi siempre es un error de tipeo). */
@@ -93,6 +93,23 @@
    *  options: [{ label, value, cls }]. Devuelve una promesa con el value elegido, o null si se
    *  cierra sin elegir (tocar afuera o Esc). Los toques del primer instante se ignoran: así un
    *  doble toque en el botón que la abrió no elige una opción sin querer. */
+  /** Ventana modal: lo de atrás queda inerte, el foco entra en la ventana y al cerrar vuelve a donde estaba. */
+  function modal(box) {
+    const before = document.activeElement;
+    const sheet = box.querySelector('.sheet');
+    sheet.tabIndex = -1;
+    const back = [document.getElementById('view'), document.getElementById('tabs'),
+      ...document.querySelectorAll('.sheet-bg')].filter((el) => el !== box && !el.inert);
+    back.forEach((el) => { el.inert = true; });
+    document.body.appendChild(box);
+    sheet.focus({ preventScroll: true });
+    return () => {
+      box.remove();
+      back.forEach((el) => { el.inert = false; });
+      if (before && before.isConnected) before.focus({ preventScroll: true });
+    };
+  }
+
   function choose(title, html, options, extra) {
     return new Promise((resolve) => {
       const opened = Date.now();
@@ -106,7 +123,7 @@
           <div class="stack">${options.map((o, i) =>
             `<button class="block ${o.cls || ''}" data-i="${i}">${esc(o.label)}</button>`).join('')}</div>
         </div>`;
-      const close = (v) => { document.removeEventListener('keydown', key, true); box.remove(); resolve(v); };
+      const close = (v) => { document.removeEventListener('keydown', key, true); release(); resolve(v); };
       const key = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); close(null); } };
       box.addEventListener('click', (ev) => {
         if (Date.now() - opened < 450) return;
@@ -115,7 +132,7 @@
         else if (ev.target === box) close(null);
       });
       document.addEventListener('keydown', key, true);
-      document.body.appendChild(box);
+      const release = modal(box);
     });
   }
 
@@ -452,7 +469,7 @@
             <span class="ssname">${esc(s.exercises[i].name)}${{ bar: ' · discos de UN lado', bricks: ' · cantidad de bloques', plain: '' }[loadMode(s.exercises[i])]}</span>
             <div class="ssinputs">
               ${weightField(st, s.exercises[i], false, 'Peso de ' + esc(s.exercises[i].name))}
-              <input class="reps" inputmode="numeric" data-f="reps" value="${st.reps ?? ''}" placeholder="0" aria-label="Repeticiones de ${esc(s.exercises[i].name)}">
+              <input class="reps" inputmode="numeric" data-f="reps" value="${st.reps ?? ''}" placeholder="0" aria-label="Repeticiones de ${esc(s.exercises[i].name)}, serie ${j + 1}">
               ${totCaption(st, s.exercises[i], false)}
               ${rirInput(st)}
             </div>
@@ -464,8 +481,8 @@
           <div class="ssset ${done ? 'done' : ''}">
             <span class="n">${j + 1}</span>
             <div class="sslines">${lines}</div>
-            <button class="chk" data-act="toggle-set" aria-label="Serie completa hecha">${ICON.check}</button>
-            <button class="x" data-act="del-set" aria-label="Quitar serie">${ICON.close}</button>
+            <button class="chk" data-act="toggle-set" aria-label="Serie completa ${j + 1} hecha" aria-pressed="${done}">${ICON.check}</button>
+            <button class="x" data-act="del-set" aria-label="Quitar serie ${j + 1}">${ICON.close}</button>
           </div>
         </div>`);
     }
@@ -692,7 +709,7 @@
     return `
       <div class="comment">
         <label>${withName ? esc(ex.name) + ' · ' : ''}Comentario para próximas sesiones</label>
-        <textarea data-f="comment" data-name="${esc(ex.name)}" rows="2" placeholder="Ej.: la próxima subir 2,5 kg, cuidar la bajada…">${esc(S.getExerciseComment(ex.name))}</textarea>
+        <textarea data-f="comment" data-name="${esc(ex.name)}" aria-label="Comentario de ${esc(ex.name)} para próximas sesiones" rows="2" placeholder="Ej.: la próxima subir 2,5 kg, cuidar la bajada…">${esc(S.getExerciseComment(ex.name))}</textarea>
       </div>`;
   }
 
@@ -703,7 +720,7 @@
       <div class="dropline">
         <span class="arrow" title="Drop set: sin pausa, con menos peso">↳</span>
         ${weightField(st, ex, true, 'Peso del drop')}
-        <input class="reps" inputmode="numeric" data-f="dreps" value="${st.drop && st.drop.reps != null ? st.drop.reps : ''}" placeholder="reps" aria-label="Repeticiones del drop">
+        <input class="reps" inputmode="numeric" data-f="dreps" value="${st.drop && st.drop.reps != null ? st.drop.reps : ''}" placeholder="reps" aria-label="Repeticiones del drop, serie ${j + 1}">
         <span></span><span></span>
         ${totCaption(st, ex, true)}
       </div>` : '';
@@ -712,9 +729,9 @@
       <div class="set ${st.done ? 'done' : ''}">
         <span class="n">${j + 1}</span>
         ${weightField(st, ex, false, 'Peso')}
-        <input class="reps" inputmode="numeric" data-f="reps" value="${st.reps ?? ''}" placeholder="0" aria-label="Repeticiones">
-        <button class="chk" data-act="toggle-set" aria-label="Serie hecha">${ICON.check}</button>
-        <button class="x" data-act="del-set" aria-label="Quitar serie">${ICON.close}</button>
+        <input class="reps" inputmode="numeric" data-f="reps" value="${st.reps ?? ''}" placeholder="0" aria-label="Repeticiones, serie ${j + 1}">
+        <button class="chk" data-act="toggle-set" aria-label="Serie ${j + 1} hecha" aria-pressed="${!!st.done}">${ICON.check}</button>
+        <button class="x" data-act="del-set" aria-label="Quitar serie ${j + 1}">${ICON.close}</button>
         ${totCaption(st, ex, false)}
         ${rirInput(st)}
       </div>${drop}
@@ -730,7 +747,10 @@
     card.querySelectorAll('.setw').forEach((w, j) => {
       const done = exs.every((e) => e.sets[j] && e.sets[j].done);
       const row = w.querySelector('.set, .ssset');
-      if (row) row.classList.toggle('done', done);
+      if (row) {
+        row.classList.toggle('done', done);
+        row.querySelector('.chk').setAttribute('aria-pressed', done);
+      }
     });
     const back = document.querySelector('.back-day');   // ya hay algo marcado: no se ofrece cambiar de día
     if (back && exs.some((e) => e.sets.some((st) => st.done))) back.remove();
@@ -1206,7 +1226,7 @@
       if (i % every === 0 || i === n - 1) g += `<text x="${x(i).toFixed(1)}" y="${H - 10}" text-anchor="${anchor}" class="ax">${esc(l)}</text>`;
     });
     const lg = `<circle cx="${padL + 4}" cy="12" r="4" class="pt"/><text x="${padL + 12}" y="16" class="lg">${esc(name)}</text>`;
-    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name)}">${lg}${g}</svg>`;
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name + ': ' + titles.join('. '))}">${lg}${g}</svg>`;
   }
 
   /* ---------- ciclos y gráficos generales ---------- */
@@ -1354,7 +1374,7 @@
     });
     let lg = `<circle cx="${padL + 4}" cy="12" r="4" class="bar"/><text x="${padL + 12}" y="16" class="lg">${esc(barName)}</text>`;
     if (line) lg += `<circle cx="${padL + 22 + barName.length * 6.2}" cy="12" r="4" class="pt"/><text x="${padL + 30 + barName.length * 6.2}" y="16" class="lg">${esc(lineName)}</text>`;
-    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(barName + (line ? ' y ' + lineName : ''))}">${lg}${g}</svg>`;
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(barName + (line ? ' y ' + lineName : '') + ': ' + titles.join('. '))}">${lg}${g}</svg>`;
   }
 
   /** Dibuja los gráficos SVG de Progreso al ancho real disponible. */
@@ -1413,6 +1433,9 @@
     const { points } = S.progress(ui.progKey);
     const css = getComputedStyle(document.documentElement);
     const c = (v) => css.getPropertyValue(v).trim();
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', 'Peso máximo y volumen por sesión: '
+      + points.map((x) => `${fmtShort(x.date)}: ${fmt(x.maxWeight)} ${unit()}, volumen ${fmt(x.volume)}`).join('. '));
     ui.chart = new Chart(canvas, {
       data: {
         labels: points.map((x) => fmtShort(x.date)),
@@ -1568,11 +1591,11 @@
       </summary>
       <div class="body">
         <label>Nombre</label>
-        <input data-rf="name" enterkeyhint="next" list="ex-names" autocomplete="off" value="${esc(e.name)}">
+        <input data-rf="name" aria-label="Nombre" enterkeyhint="next" list="ex-names" autocomplete="off" value="${esc(e.name)}">
         <div class="grid3">
-          <div><label>Series</label><input data-rf="sets" enterkeyhint="next" inputmode="numeric" value="${e.sets}"></div>
-          <div><label>Reps (texto)</label><input data-rf="reps" enterkeyhint="next" value="${esc(e.reps)}" placeholder="10-10"></div>
-          <div><label>Peso obj. (${unit()})</label><input data-rf="targetWeight" enterkeyhint="next" inputmode="decimal" value="${fmt(e.targetWeight)}" placeholder="–"></div>
+          <div><label>Series</label><input data-rf="sets" aria-label="Series" enterkeyhint="next" inputmode="numeric" value="${e.sets}"></div>
+          <div><label>Reps (texto)</label><input data-rf="reps" aria-label="Repeticiones" enterkeyhint="next" value="${esc(e.reps)}" placeholder="10-10"></div>
+          <div><label>Peso obj. (${unit()})</label><input data-rf="targetWeight" aria-label="Peso objetivo" enterkeyhint="next" inputmode="decimal" value="${fmt(e.targetWeight)}" placeholder="–"></div>
         </div>
         <label>¿Cómo se carga el peso? (con barra: discos por lado · con bloques: cantidad × ${fmt(S.BRICK_KG)} kg)</label>
         <div class="chips">
@@ -1582,7 +1605,7 @@
         </div>
         <div data-mbox>${muscleBox(e)}</div>
         <label>Notas</label>
-        <textarea data-rf="notes" class="${rev ? 'revisar-box' : ''}">${esc(e.notes)}</textarea>
+        <textarea data-rf="notes" aria-label="Notas" class="${rev ? 'revisar-box' : ''}">${esc(e.notes)}</textarea>
         ${e.original ? `<div class="original">Original del PDF: ${esc(e.original)}</div>` : ''}
         ${ei < n - 1 ? `<button class="block" style="margin-top:10px" data-act="toggle-ss">${linkedNext ? 'Quitar superserie con el siguiente' : 'Hacer superserie con el siguiente'}</button>` : ''}
         <div class="row" style="margin-top:10px">
@@ -1738,7 +1761,7 @@
         <button class="primary block" data-act="copy-ai-prompt">Copiar instrucciones para la IA</button>
         <button class="block" data-act="toggle-paste">${ui.pasteOpen ? 'Cancelar' : 'Pegar lo que te dio la IA'}</button>
         ${ui.pasteOpen ? `
-          <textarea id="paste-json" rows="8" placeholder='Pegá acá lo que te dio la IA' spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+          <textarea id="paste-json" aria-label="Rutina que te dio la IA" rows="8" placeholder='Pegá acá lo que te dio la IA' spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
           <button class="primary block" data-act="apply-paste">Aplicar rutina</button>` : ''}
         <button class="block" data-act="import-routine-file">Cargar desde un archivo</button>
         <input type="file" id="file-routine" accept="application/json,.json" hidden>
@@ -1911,7 +1934,11 @@ Si entendiste, pedime la rutina.`;
     document.body.classList.toggle('gate', gated());
     updateSyncBadge();
     if (gated()) { $view.innerHTML = viewLogin(); return; }
-    document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === ui.tab));
+    document.querySelectorAll('#tabs button').forEach((b) => {
+      const on = b.dataset.tab === ui.tab;
+      b.classList.toggle('active', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
     const y = $view.scrollTop;
     $view.innerHTML = updateBar() + views[ui.tab]();
     if (ui.tab === 'progress') {
@@ -2828,13 +2855,13 @@ Si entendiste, pedime la rutina.`;
         <div class="stack"><button class="primary block" data-act="tab-claim">Seguir en esta</button></div>
       </div>`;
     w.addEventListener('click', (e) => { if (e.target.closest('[data-act="tab-claim"]')) resumeHere(); });
-    document.body.appendChild(w);
+    closeTabWall = modal(w);
   }
+  let closeTabWall = null;
   function resumeHere() {
     if (!S.state) return;                        // todavía arrancando
     const reloaded = S.claimTab();
-    const w = document.getElementById('tabwall');
-    if (w) w.remove();
+    if (document.getElementById('tabwall')) closeTabWall();
     // Cambió el día mientras la app seguía abierta: se redibuja para que aparezca el aviso de sesión de otro día.
     if (!reloaded) { if (shownDay !== S.todayStr() && !typing()) render(); return; }
     if (window.Cloud && Cloud.resume) Cloud.resume();
