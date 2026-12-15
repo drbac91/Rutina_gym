@@ -9,6 +9,7 @@
   /* Estado de la interfaz (no se guarda). */
   const ui = {
     swap: null,          // { sid, i }: ejercicio de la sesión con el cuadro "Cambiar" abierto
+    fold: new Map(),     // 'sesión:índice' → plegado a mano
     tab: 'train',
     editId: null,        // id de una sesión ya terminada que se está editando
     open: new Set(),     // ejercicios del editor que están desplegados
@@ -334,8 +335,10 @@
       retroceso: `<b>${who}Bajaron tus reps</b> dos sesiones seguidas, al límite: posible cansancio. Repetí ${goal} o hacé una semana más liviana.`,
     }[p.verdict];
     if (!txt) return '';
+    // Un toque carga lo aconsejado en las series sin ✓ (sin marcarlas): nada se anota hasta que las hagas.
+    const use = mode === 'bar' && ex.bar == null ? '' : `<button class="use-goal" data-act="use-goal" data-i="${i}">Usar ${fmt(g.w)} ${unit()} × ${g.reps}</button>`;
     const warn = ['estancado', 'retroceso'].includes(p.verdict) || (p.verdict === 'consolidar' && /debajo|todavía/.test(p.why));
-    return `<div class="note ${warn ? 'revisar' : ''}" ${attrs}>${txt}</div>`;
+    return `<div class="note ${warn ? 'revisar' : ''}" ${attrs}>${txt}${use}</div>`;
   }
 
   /** Vuelve a calcular los avisos de una tarjeta sin redibujarla. */
@@ -383,11 +386,22 @@
       { cls: 'how', hero: `<div class="how-ph">${img(h.fotos[0], 'Inicio')}${img(h.fotos[1], 'Final')}</div>` });
   }
 
+  /** Solo queda abierto el primer ejercicio pendiente; tocar el nombre abre o pliega. Al editar, todo abierto. */
+  function folded(s, i) {
+    if (ui.editId || s.finished) return false;
+    const k = s.id + ':' + i;
+    if (ui.fold.has(k)) return ui.fold.get(k);
+    const run = S.groupRuns(s.exercises).find((r) => !r.every((j) => s.exercises[j].done));
+    return !run || run[0] !== i;
+  }
+  const foldBtn = (s, i, label) => (ui.editId || s.finished ? label
+    : `<button class="fold" data-act="fold" aria-expanded="${!folded(s, i)}">${label}</button>`);
+
   /** Tarjeta de un ejercicio normal. */
   function exerciseCard(s, ex, i) {
     return `
-      <section class="card ex ${ex.done ? 'done' : ''}" data-ex="${i}">
-        <div class="ex-head"><h3>${esc(ex.name)}${ex.drop ? helpBtn('drop') : ''}</h3><span class="target">${targetText(ex)}</span></div>
+      <section class="card ex ${ex.done ? 'done' : ''} ${folded(s, i) ? 'min' : ''}" data-ex="${i}">
+        <div class="ex-head"><h3>${foldBtn(s, i, esc(ex.name))}${ex.drop ? helpBtn('drop') : ''}</h3><span class="target">${targetText(ex)}</span></div>
         ${howBtn(ex.name)}
         ${swapNote(ex)}${exerciseNote(s, i)}
         ${stallNote(s, i)}${skipNote(s, ex)}
@@ -459,8 +473,8 @@
     const rpes = idxs.map((i) => `<div data-ex="${i}">${rpeRow(s.exercises[i])}</div>`).join('');
     const prevs = exs.map((e) => `<p class="prev"><b>${esc(e.name)}</b> · ${prevText(s, e)}</p>`).join('');
     return `
-      <section class="card ex superset ${allDone ? 'done' : ''}" data-ex="${idxs[0]}" data-group="${idxs.join(',')}">
-        <div class="ex-head"><h3>Superserie${helpBtn('superset')}</h3><span class="target">${exs.map(targetText).join(' + ')}</span></div>
+      <section class="card ex superset ${allDone ? 'done' : ''} ${folded(s, idxs[0]) ? 'min' : ''}" data-ex="${idxs[0]}" data-group="${idxs.join(',')}">
+        <div class="ex-head"><h3>${foldBtn(s, idxs[0], `Superserie<span class="fold-names">: ${exs.map((e) => esc(e.name)).join(' + ')}</span>`)}${helpBtn('superset')}</h3><span class="target">${exs.map(targetText).join(' + ')}</span></div>
         ${helpBox('superset', 'Hacé una serie de cada ejercicio, uno tras otro, y recién ahí descansá. El ✓ marca la vuelta completa.')}
         ${exs.map((e) => howBtn(e.name, true)).join('')}
         ${notes}
@@ -565,7 +579,7 @@
       <label class="opt"><span><b>Semana de descarga</b><small>Más liviana a propósito. No cuenta para decidir cuándo subir peso: la próxima sesión se compara con la última normal.</small></span>
         <input type="checkbox" data-f="deload"${s.deload ? ' checked' : ''}></label>
       <div class="sess-bar" id="sess-bar">${sessBarHtml(s)}</div>
-      ${helpBox('session', 'Marcá con ✓ cada serie que terminás. Al final te pregunto qué hacer con las que queden sin ✓.' + (S.opt('rir') ? ' <b>RIR</b> (opcional) = cuántas repeticiones más podrías haber hecho.' : ''))}
+      ${helpBox('session', 'Marcá con ✓ cada serie que terminás; tocá el nombre de otro ejercicio para abrirlo. Al final te pregunto qué hacer con las que queden sin ✓.' + (S.opt('rir') ? ' <b>RIR</b> (opcional) = cuántas repeticiones más podrías haber hecho.' : ''))}
       ${exCards || '<p class="empty">Esta sesión no tiene ejercicios.</p>'}
       <div class="stack">
         <button class="primary block" data-act="finish">${editing || s.finished ? 'Guardar cambios' : 'Finalizar sesión'}</button>
@@ -712,6 +726,7 @@
   function refreshCard(card, exs) {
     const all = exs.every((e) => e.done);
     card.classList.toggle('done', all);
+    if (all) { const next = card.parentElement.querySelector('.ex:not(.done)'); if (next) next.classList.remove('min'); }   // se abre el que sigue
     card.querySelectorAll('.setw').forEach((w, j) => {
       const done = exs.every((e) => e.sets[j] && e.sets[j].done);
       const row = w.querySelector('.set, .ssset');
@@ -774,7 +789,7 @@
       if (n) { c.loaded += n; by.push(`${ex.name} (${n})`); }
       if (!ex.sets.some((st) => st.done)) { if (n) c.untouched.push(ex.name); } else c.started += n;   // sin ninguna ✓ = no empezado
     });
-    c.where = by.slice(0, 4).join(' · ') + (by.length > 4 ? ` y ${by.length - 4} ejercicio(s) más` : '');
+    c.where = by.slice(0, 4).join(' · ') + (by.length > 4 ? ` y ${by.length - 4} más` : '');
     return c;
   }
 
@@ -782,6 +797,7 @@
    *  Nunca borra lo cargado sin preguntar: las series sin ✓ que tienen datos se pueden guardar
    *  como hechas, y la sesión solo se borra si se elige explícitamente "Descartar" / "Borrar". */
   let finishing = false;
+  const pl = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
   async function finishSession() {
     const s = currentSession();
     if (!s || finishing) return;
@@ -794,16 +810,16 @@
     if (loaded && done && untouched.length) {
       // Ejercicios sin ninguna ✓: lo más probable es que no se hicieron. Guardarlos como hechos con los
       // números que completó la app inventaría datos, así que la opción principal los deja afuera.
-      choice = await askFinish(`Hay ${untouched.length} ejercicio(s) sin ninguna ✓`,
+      choice = await askFinish(`${pl(untouched.length, 'ejercicio', 'ejercicios')} sin marcar`,
         `${untouched.join(', ')}. Si no los hiciste, quedan anotados como "sin hacer" y no cuentan en tu progreso.`
-        + (started ? ` En los que sí empezaste quedan ${started} serie(s) sin ✓.` : '') + emptyTxt, [
+        + (started ? ` En los que sí empezaste ${started === 1 ? 'queda 1 serie' : `quedan ${started} series`} sin ✓.` : '') + emptyTxt, [
         { label: started ? `Guardar sin esos ejercicios (y las ${started} series de los otros)` : 'Guardar sin esos ejercicios', value: 'started', cls: 'primary' },
         ...(started ? [{ label: done === 1 ? 'Guardar solo la serie con ✓' : `Guardar solo las ${done} con ✓`, value: 'save' }] : []),
         { label: `Los hice: guardar las ${done + loaded} series`, value: 'all' },
         { label: 'Volver a la sesión', value: null },
       ]);
     } else if (loaded && done) {
-      choice = await askFinish(`Hay ${loaded} serie(s) sin ✓`, `Marcaste ${done} con ✓. ${loadedTxt}`, [
+      choice = await askFinish(`${pl(loaded, 'serie', 'series')} sin ✓`, `Marcaste ${done} con ✓. ${loadedTxt}`, [
         { label: `Guardar las ${done + loaded} series`, value: 'all', cls: 'primary' },
         { label: done === 1 ? 'Guardar solo la serie con ✓' : `Guardar solo las ${done} con ✓`, value: 'save' },
         { label: 'Volver a la sesión', value: null },
@@ -904,18 +920,20 @@
       }).join('');
       return `
       <article class="card ${sel && sel.has(s.id) ? 'picked' : ''}" data-sid="${esc(s.id)}">
+        ${sel ? '' : `<details data-id="h:${esc(s.id)}" ${ui.open.has('h:' + s.id) || !s.finished ? 'open' : ''}><summary>`}
         <div class="ex-head">
           ${sel ? `<label class="pick"><input type="checkbox" data-pick ${sel.has(s.id) ? 'checked' : ''} aria-label="Elegir esta sesión"></label>` : ''}
           <h3>${esc(s.dayName || 'Sesión')} ${s.finished ? '' : '<span class="badge warn">en curso</span>'}</h3>
           <span class="muted">${esc(fmtDate(s.date))}</span>
         </div>
         <p class="muted">Volumen: ${fmt(vol)} ${unit()}${S.sessionMinutes(s) != null ? ' · ' + S.sessionMinutes(s) + ' min' : ''}${s.bodyweight ? ' · peso corporal ' + fmt(s.bodyweight) + ' ' + unit() : ''}</p>
+        ${sel ? '' : '</summary>'}
         ${exs}
         ${S.stillSkipped(s).length ? `<div class="hist-ex muted"><span class="warn-txt">Sin hacer (${S.stillSkipped(s).length} de ${s.skipped.length + s.exercises.length}):</span> ${S.stillSkipped(s).map(esc).join(', ')}</div>` : ''}
         ${sel ? '' : `<div class="row" style="margin-top:10px">
           <button data-act="edit-session">${s.finished ? 'Editar' : 'Continuar'}</button>
           <button data-act="del-session" class="danger">Borrar</button>
-        </div>`}
+        </div></details>`}
       </article>`;
     }).join('');
   }
@@ -1206,8 +1224,8 @@
           <b class="tile-num">${c.current}/${c.total}</b><span>Ciclo en curso</span>
           <div class="tile-bar"><i style="width:${pct}%"></i></div>
         </div>
-        ${tile(c.complete, 'Ciclos completos')}
-        ${tile(c.incomplete, 'Ciclos incompletos', c.incomplete ? 'warn' : '')}
+        ${tile(c.complete, 'Ciclos completos', c.incomplete ? '' : 'wide')}
+        ${c.incomplete ? tile(c.incomplete, 'Ciclos incompletos', 'warn') : ''}
         ${w ? `
         <h2 class="bento-sub">Semana del ${esc(fmtShort(w.week))}</h2>
         ${tile(shortNum(w.volume), `Volumen: peso × reps (${unit()})`, 'wide')}
@@ -1215,7 +1233,7 @@
         ${tile(w.sets, 'Series hechas')}
         ${S.opt('rir') ? tile(w.rirN ? w.effective : '–', `Exigentes (te quedaban ${S.EFFECTIVE_RIR_MAX} o menos)`)
           + tile(w.rirAvg != null ? fmt(w.rirAvg) : '–', 'RIR promedio') : ''}
-        ${tile(w.minutesAvg != null ? w.minutesAvg + ' min' : '–', 'Duración promedio', 'wide')}` : ''}
+        ${w.minutesAvg != null ? tile(w.minutesAvg + ' min', 'Duración promedio', 'wide') : ''}` : ''}
       </div>`;
   }
 
@@ -1670,8 +1688,8 @@
       <label class="opt"><span><b>${title}</b><small>${hint}</small></span>
         <input type="checkbox" role="switch" data-opt="${k}" ${S.opt(k) ? 'checked' : ''}></label>`;
     return `
-      <div class="card stack">
-        <h2>Opciones</h2>
+      <details class="card stack sec" data-id="opts" ${ui.open.has('opts') ? 'open' : ''}>
+        <summary><h2>Qué ver y color</h2></summary>
         <p class="muted">Elegí qué ver. Son de este dispositivo: en tu otro teléfono o compu se eligen aparte. Esconder algo no borra lo que ya cargaste.</p>
         ${paletteRow()}
         ${row('rir', 'RIR', 'El casillero para anotar cuántas repeticiones te quedaban, y sus números en Progreso.')}
@@ -1684,18 +1702,18 @@
         ${row('help', 'Ayudas y explicaciones', 'Los cuadros de ayuda y el botón ⓘ. Los avisos importantes se ven siempre.')}
         <button class="block" data-act="tour">Ver el recorrido de primer uso</button>
         <button class="block" data-act="help-reset">Volver a mostrar las ayudas leídas</button>
-      </div>`;
+      </details>`;
   }
 
   function viewData() {
     const n = S.state.sessions.filter((s) => s.finished).length;
     return `
-      <h1>Datos y opciones</h1>
+      <h1>Opciones</h1>
       ${accountCard()}
       ${optionsCard()}
       <div class="card stack">
         <h2>Backup</h2>
-        <p class="muted">${n} sesión(es) guardadas. ${window.Cloud && Cloud.user
+        <p class="muted">${n === 1 ? '1 sesión guardada' : n + ' sesiones guardadas'}. ${window.Cloud && Cloud.user
           ? 'Se guardan en este dispositivo y en la nube. Igual conviene exportar un backup de vez en cuando.'
           : 'Tus datos viven solo en este dispositivo: hacé un backup de vez en cuando.'}</p>
         <button class="primary block" data-act="export-json">Descargar backup</button>
@@ -1707,8 +1725,8 @@
         <h2>Planilla</h2>
         <button class="block" data-act="export-csv">Exportar historial (CSV)</button>
       </div>
-      <div class="card stack">
-        <h2>Cargar tu rutina</h2>
+      <details class="card stack sec" data-id="load" ${ui.open.has('load') || ui.pasteOpen ? 'open' : ''}>
+        <summary><h2>Cargar tu rutina</h2></summary>
         <p class="muted">¿Tenés tu rutina en un PDF, una foto o un mensaje del profe? Tu IA (ChatGPT, Gemini, Claude…) la pasa al formato de la app:</p>
         <ol class="muted">
           <li>Tocá <b>Copiar instrucciones para la IA</b>.</li>
@@ -1723,7 +1741,7 @@
           <button class="primary block" data-act="apply-paste">Aplicar rutina</button>` : ''}
         <button class="block" data-act="import-routine-file">Cargar desde un archivo</button>
         <input type="file" id="file-routine" accept="application/json,.json" hidden>
-      </div>
+      </details>
       ${savedRoutinesCard()}
       <div class="card stack">
         <h2>Rutina de ejemplo</h2>
@@ -1860,7 +1878,7 @@ Si entendiste, pedime la rutina.`;
           return;
         }
         if (choice !== 'all') return;
-      } else if (!confirm(`Vas a REEMPLAZAR todos tus datos actuales con el archivo:\n\n• ${nD} día(s) de rutina\n• ${nS} sesión(es)\n\nLo que tenés ahora queda como copia automática: se puede recuperar desde Datos. ¿Continuar?`)) return;
+      } else if (!confirm(`Vas a REEMPLAZAR todos tus datos actuales con el archivo:\n\n• ${nD} día(s) de rutina\n• ${nS} sesión(es)\n\nLo que tenés ahora queda como copia automática: se puede recuperar desde Opciones. ¿Continuar?`)) return;
       S.replaceAll(next, 'import');
       toast('Backup importado ✓ · lo anterior quedó como copia en Datos');
       go('train');
@@ -2147,6 +2165,31 @@ Si entendiste, pedime la rutina.`;
         render(); toast('Sesión pasada a hoy');
         break;
       case 'how': showHow(btn.dataset.name); break;
+      case 'fold': {
+        const min = c.card.classList.toggle('min');
+        ui.fold.set(c.s.id + ':' + c.card.dataset.ex, min); btn.setAttribute('aria-expanded', !min);
+        break;
+      }
+      case 'use-goal': {
+        const s = c.s, ex = s.exercises[+btn.dataset.i];
+        const p = S.progressionOf(S.exKey(ex.name), !!ex.drop), g = p && progGoal(ex, p);
+        if (!g) break;
+        const before = JSON.stringify(ex.sets), mode = loadMode(ex), step = unit() === 'lb' ? 5 : 2.5;
+        const val = (w) => (mode === 'bar' ? Math.round(((w - ex.bar) / 2) * 100) / 100 : mode === 'bricks' ? Math.round(w / S.BRICK_KG) : w);
+        ex.sets.forEach((st) => {
+          if (st.done) return;
+          setWeight(st, ex, LOAD_KEY[mode], val(g.w)); st.reps = g.reps;
+          if (p.drop && p.drop.weight != null) {
+            setWeight(st, ex, 'd' + LOAD_KEY[mode], val(p.drop.weight + (p.verdict === 'subir' && !g.micro ? step : 0))); st.drop.reps = p.drop.reps;
+          }
+        });
+        S.commit(); render();
+        toast('Cargado en las series sin ✓', { label: 'Deshacer', fn: () => {
+          if (currentSession() !== s) { toast('Ya no se puede deshacer'); return; }
+          ex.sets = JSON.parse(before); S.commit(); render();
+        } });
+        break;
+      }
       case 'toggle-drop':
         c.ex.drop = !c.ex.drop;
         c.ex.sets.forEach((st) => {
@@ -2756,7 +2799,7 @@ Si entendiste, pedime la rutina.`;
   /* Recuerda qué ejercicios del editor están desplegados (el evento "toggle" no burbujea). */
   document.addEventListener('toggle', (e) => {
     const d = e.target;
-    if (d.matches && d.matches('details.exe')) d.open ? ui.open.add(d.dataset.id) : ui.open.delete(d.dataset.id);
+    if (d.matches && d.matches('details[data-id]')) d.open ? ui.open.add(d.dataset.id) : ui.open.delete(d.dataset.id);
   }, true);
 
   /* ---------- arranque ---------- */
