@@ -282,7 +282,7 @@
       if (p.verdict === 'volver') return { w: down, reps: lo };
     }
     // Salto grande (>10 % del peso, típico de mancuernas livianas) sin haber pasado la meta: antes que subir, una rep más.
-    if (!p.drop && p.verdict === 'subir' && (p.fit == null || p.fit < p.weight + step) && !discs && step / p.weight > S.PROG_MAX_JUMP) return { w: p.weight, reps: hi + 1, micro: true };
+    if (p.verdict === 'subir' && !discs && S.bigJump(p, step)) return { w: p.weight, reps: hi + 1, micro: true };
     if (p.drop) return { w: p.weight + (p.verdict !== 'subir' ? 0 : step), reps: lo };
     // Si sobraron reps, el salto puede ser más de un escalón (p.fit, con tope); nunca menos de uno.
     if (p.verdict === 'subir') return { w: Math.max(p.weight + step, Math.floor((p.fit || 0) / step) * step), reps: lo };
@@ -295,10 +295,11 @@
   }
 
   /** Aviso de un drop set: habla de las dos partes y de todas las series. */
-  function dropText(p, w, who) {
+  function dropText(p, w, who, micro) {
     const d = p.drop, plan = `${p.range[0]} + ${d.reps} en las ${d.sets} series`;
-    const kg = `<b>${fmt(w)}${d.weight && p.verdict !== 'subir' ? ' + ' + fmt(d.weight) : ''} ${unit()}</b>`;
+    const kg = `<b>${fmt(w)}${d.weight && (p.verdict !== 'subir' || micro) ? ' + ' + fmt(d.weight) : ''} ${unit()}</b>`;
     const done = `La última vez hiciste ${d.done} de ${d.total} reps.`;
+    if (micro) return `<b>${who}Antes de subir, una rep más:</b> probá ${kg} buscando ${p.range[0] + 1} + ${d.reps}. El próximo salto es de más del ${Math.round(S.PROG_MAX_JUMP * 100)} % del peso. Subí cuando salgan ${p.range[0] + 1} reps en la primera parte de todas las series.`;
     if (p.verdict === 'subir') return `<b>${who}Listo para subir:</b> completaste ${plan}. Probá ${kg} y subí también un salto la segunda parte.`;
     if (p.verdict === 'estancado') return `<b>${who}Estancado:</b> ${p.sessions} sesiones sin sumar reps. ${done} No subas: repetí ${kg} y descansá más entre series.`;
     if (p.verdict === 'progresa') return '';
@@ -324,7 +325,7 @@
     const goal = `<b>${fmt(g.w)} ${unit()} × ${g.reps}</b>${how}`;
     const rir = p.effort ? '' : ' Anotá el RIR para un consejo más preciso.';
     const goalTop = lo < hi ? `llegues a ${hi}` : `completes ${p.sets}×${hi}`;
-    const txt = p.drop ? dropText(p, g.w, who) : {
+    const txt = p.drop ? dropText(p, g.w, who, g.micro) : {
       subir: g.micro ? `<b>${who}Antes de subir, una rep más:</b> probá ${goal}. Con ${fmt(p.weight)} ${unit()} el próximo salto (${fmt(step)} ${unit()}) es de más del ${Math.round(S.PROG_MAX_JUMP * 100)} % del peso. Subí cuando salgan ${hi + 1} reps en todas las series.` : `<b>${who}Listo para subir:</b> probá ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}.`,
       volver: `<b>${who}Volviendo de un parate:</b> hace ${p.days} días que no lo hacés. Arrancá con ${goal}, un poco menos que la última vez (${fmt(p.weight)} ${unit()}), y subí la próxima si sale cómodo.`,
       consolidar: p.plus ? `<b>${who}Sumá una rep antes de subir:</b> probá ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}. Con ${hi + 1} reps en todas las series, subís.` : `<b>${who}Repetí el peso:</b> ${goal}. ${esc(p.why.charAt(0).toUpperCase() + p.why.slice(1))}. Subí cuando ${goalTop} con al menos 1 rep de reserva.`,

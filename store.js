@@ -1386,6 +1386,10 @@
 
   /** Drop set: la meta es completar las dos partes en todas las series del plan. `hist` son sesiones del mismo
    *  ejercicio (con .all = sus series hechas); `plan` = { sets, a, b } (reps de cada parte). */
+  /** ¿El próximo salto es demasiado grande (>10 %) y todavía no pasó la meta en todas las series? Antes de subir, una rep más.
+   *  Vale igual para series normales y drop sets. */
+  const bigJump = (p, step) => step / p.weight > PROG_MAX_JUMP && Math.min(...p.reps) <= p.range[1];
+
   function dropProgression(hist, plan) {
     const { sets, a, b } = plan, cur = hist[hist.length - 1], prev = hist[hist.length - 2];
     const reps = (x) => x.all.reduce((n, st) => n + Math.min(a, st.reps || 0) + Math.min(b, (st.drop && st.drop.reps) || 0), 0);
@@ -2162,7 +2166,7 @@
     e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, dayMuscles, DAY_THIRD_MIN, DAY_FULL_MIN, sessionMinutes,
     mergeRemoteExtras, bodyweightSeries, bodyweightAt, setBodyweight, deleteBodyweight, normBodyweights, setSessionBodyweight, setSessionExtra, setSessionDeload, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
     isDropExercise, blankDrop, setVolume, groupRuns, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
-    bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, restSuggest, deloadDue, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
+    bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, bigJump, restSuggest, deloadDue, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,
