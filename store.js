@@ -4,7 +4,7 @@
    Es lo ÚNICO que toca localStorage. La UI (app.js) pide y modifica datos
    a través de `Store`. Cada cambio se guarda solo (autoguardado).
 
-   Formato = el de rutina.json, más:
+   Formato = el de ejemplo.json, más:
      - ejercicio.id (interno, se agrega al cargar)
      - sesiones: { id, created, date, dayId, dayName, finished,
                    exercises:[{ name, done, target:{sets,reps,weight},
@@ -318,7 +318,7 @@
   /** La unidad de peso solo puede ser 'kg' o 'lb': se muestra en pantalla y no debe traer texto ajeno. */
   const normUnit = (u) => (u === 'lb' ? 'lb' : 'kg');
 
-  /** Valida y limpia un objeto con formato rutina.json. Lanza Error en español. */
+  /** Valida y limpia un objeto con formato ejemplo.json. Lanza Error en español. */
   const normDays = (days) => days.map((day, i) => ({
     id: String((day && day.id) || uid()),
     name: String((day && day.name) || 'Día ' + (i + 1)),
@@ -713,8 +713,7 @@
   }
 
   /** Carga la rutina de ejemplo (la de quien instala la app por primera vez): primero ejemplo.json
-   *  por fetch; si no se puede (por ej. al abrir index.html con file://), su copia en seed.js.
-   *  rutina.json ya no se carga sola: queda en la nube de cada uno. */
+   *  por fetch; si no se puede (por ej. al abrir index.html con file://), su copia en seed.js. */
   async function loadSeed() {
     try {
       const res = await fetch('ejemplo.json', { cache: 'no-store' });
@@ -1979,7 +1978,7 @@
 
   const ROUTINE_BACKUP_KEY = 'gymapp.v1.routine-backup';
 
-  /** Valida un JSON con la rutina. Acepta el formato completo de rutina.json
+  /** Valida un JSON con la rutina. Acepta el formato completo de ejemplo.json
    *  ({ routine:{days} }) o solo { days }. Devuelve la rutina limpia SIN aplicarla. */
   function parseRoutineImport(text) {
     let data;

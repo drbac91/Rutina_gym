@@ -40,13 +40,14 @@
 
   let auth = null, db = null, uid = null;
   let unsubs = [];
-  let pushed = {};                         // lo último subido: 'routine' y 's:<id>'
+  let pushed = {};                         // lo CONFIRMADO por la nube: 'routine' y 's:<id>' ('?' enviado sin confirmar, 'del' borrado sin confirmar)
+  let inflight = {};                       // lo enviado en esta ejecución y todavía sin respuesta (para no mandarlo dos veces)
   let remoteIds = new Set();               // sesiones que existen en la nube
   let remoteDocs = new Map();              // id → última versión vista en la nube (para el freno de subida masiva)
   let remoteRoutine = null;
   let serverSeen = { routine: false, sessions: false };
   let reconciled = false;                  // ya se hizo la primera conciliación con el servidor
-  let pushTimer = null, pendingToken = 0, hasPending = false, hadError = false;
+  let pushTimer = null, hasPending = false, hadError = false;
 
   /* ---------- utilidades ---------- */
 
@@ -197,10 +198,20 @@
     await auth.signOut();
   };
 
+  /** ¿Hay algo en este dispositivo que la nube todavía no confirmó? */
+  function unsynced() {
+    const p = loadPushed();
+    const ids = new Set(S.state.sessions.map((s) => 's:' + s.id));
+    return p.routine !== routineHash()
+      || S.state.sessions.some((s) => p['s:' + s.id] !== sessionHash(s))
+      || Object.keys(p).some((k) => k.startsWith('s:') && !ids.has(k));
+  }
+
   Cloud.skip = async function () {
     // Los datos de este dispositivo son de una cuenta que cerró sesión: sin cuenta no se muestran.
     // Siguen en la nube y en una copia automática que solo esa cuenta puede recuperar (listBackups).
     if (store.get(OWNER_KEY)) {
+      if (unsynced() && !Cloud.confirm('Hay cambios que no llegaron a la nube.\n\nSi seguís sin cuenta se quitan de la pantalla y quedan solo en una copia de este dispositivo. Para subirlos, cancelá y entrá con tu cuenta.\n\n¿Seguir sin cuenta?')) return;
       await S.resetToSeed();
       store.del(OWNER_KEY);
     }
@@ -285,6 +296,7 @@
     remoteIds = new Set();
     remoteDocs = new Map();
     remoteRoutine = null;
+    inflight = {};
     hasPending = false;
     Cloud.user = null;
     uid = null;
@@ -356,7 +368,7 @@
         }
         // Sin registro de haberla subido desde acá (dispositivo que no sincronizaba hace mucho, o datos
         // locales viejos): NO es una edición local; gana la más nueva, como en la transición.
-        const unknown = pushed[k] === undefined;
+        const unknown = pushed[k] === undefined || pushed[k] === '?';
         if (!transitional.has(k) && !unknown) {          // edición local real: gana lo local
           if (S.fillEffort(local, data)) S.commit();     // ...sin perder RIR/RPE que solo tiene la nube
           return false;
@@ -368,7 +380,7 @@
         }
         backupConflict('session', local);                // gana la nube, copia local de respaldo
       } else if (!remoteNewer) return false;
-    }
+    } else if (pushed[k] === 'del') return false;        // borrada acá y sin confirmar: no vuelve
     const s = S.upsertSession(Object.assign({}, data, { id }));
     pushed[k] = sessionHash(s);
     // Una versión sin RIR/RPE nunca borra los que había acá: se completan y se vuelve a subir la unión.
@@ -394,7 +406,7 @@
     }
     // Sin registro de haber subido la rutina desde acá (dispositivo que no sincronizaba hace mucho):
     // su copia no es una edición local; se trata como la transición (gana la más nueva, con copia local).
-    if (dirty && pushed.routine === undefined && (Number(st.routineUpdatedAt) || 0) > 0) transitional.add('routine');
+    if (dirty && (pushed.routine === undefined || pushed.routine === '?') && (Number(st.routineUpdatedAt) || 0) > 0) transitional.add('routine');
     if (dirty && transitional.has('routine')) {
       transitional.delete('routine');
       if (!remoteNewer) return false;                    // la local es la más nueva: se sube
@@ -404,7 +416,7 @@
 
     if (!dirty) {
       take = remoteNewer;
-    } else if ([global.SEED_DATA, global.EXAMPLE_DATA].some((d) => d && sig(st.routine) === sig(d.routine))) {
+    } else if (global.EXAMPLE_DATA && sig(st.routine) === sig(global.EXAMPLE_DATA.routine)) {
       take = true;                                       // rutina de fábrica sin tocar: gana la de la nube
     } else if ((Number(st.routineUpdatedAt) || 0) > 0) {
       take = false;                                      // ya sincronizada antes y editada acá: gana lo local
@@ -434,6 +446,9 @@
     reconciled = true;
     let changed = false;
 
+    // Antes de quitar algo porque en la nube ya no está, queda una copia recuperable.
+    if (S.state.sessions.some((s) => pushed['s:' + s.id] && !remoteIds.has(s.id))) S.backup('nube');
+
     // Sesiones que ya habíamos subido y ya no están en la nube: se borraron en otro dispositivo.
     S.state.sessions.slice().forEach((s) => {
       const k = 's:' + s.id;
@@ -462,6 +477,10 @@
      Sirve para volver atrás aunque se pierda el teléfono o un dispositivo pise los datos. */
   const backupsCol = () => base().collection('backups');
   const MAX_CLOUD_BACKUPS = 8;
+  const MAX_BACKUP_CHARS = 900000;
+  const pipe = (data, stream) => new Response(new Blob([data]).stream().pipeThrough(stream));
+  const gzip = async (text) => new Uint8Array(await pipe(text, new CompressionStream('gzip')).arrayBuffer());
+  const gunzip = (bytes) => pipe(bytes, new DecompressionStream('gzip')).text();
   function weekId(d) {
     const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
     const day = t.getUTCDay() || 7;
@@ -478,8 +497,11 @@
       const ref = backupsCol().doc(id);
       if ((await ref.get()).exists) return;
       const text = JSON.stringify(st);
-      if (text.length > 900000) { console.warn('Copia semanal: los datos superan el límite de Firestore'); return; }
-      await ref.set({ at: Date.now(), sessions: st.sessions.filter((x) => x.finished).length, state: text });
+      const doc = { at: Date.now(), sessions: st.sessions.filter((x) => x.finished).length };
+      // Un documento de Firestore admite ~1 MB: si el texto no entra, va comprimido (ocupa ~10 veces menos).
+      if (text.length <= MAX_BACKUP_CHARS) doc.state = text;
+      else doc.gz = global.firebase.firestore.Blob.fromUint8Array(await gzip(text));
+      await ref.set(doc);
       const all = await backupsCol().get();
       const old = all.docs.map((d) => d.id).sort().reverse().slice(MAX_CLOUD_BACKUPS);
       await Promise.all(old.map((x) => backupsCol().doc(x).delete()));
@@ -498,7 +520,8 @@
   Cloud.restoreBackup = async function (id) {
     const d = await backupsCol().doc(id).get();
     if (!d.exists) return false;
-    return S.restoreState(JSON.parse(d.data().state));
+    const b = d.data();
+    return S.restoreState(JSON.parse(b.gz ? await gunzip(b.gz.toUint8Array()) : b.state));
   };
 
   /* ---------- subir cambios ---------- */
@@ -516,8 +539,9 @@
     const ops = [];                                      // { key, ref, data } | { key, ref, del:true }
     const now = Date.now();
 
+    const sent = (k) => (k in inflight ? inflight[k] : pushed[k]);
     const rh = routineHash();
-    if (pushed.routine !== rh) {
+    if (sent('routine') !== rh) {
       st.routineUpdatedAt = now;
       ops.push({ key: 'routine', hash: rh, ref: routineRef(),
                  data: { routine: st.routine, weightUnit: st.weightUnit, updatedAt: now,
@@ -529,48 +553,58 @@
       const k = 's:' + s.id;
       seen.add(k);
       const h = sessionHash(s);
-      if (pushed[k] !== h) {
+      if (sent(k) !== h) {
         s.updatedAt = now;
         ops.push({ key: k, hash: h, ref: sessionRef(s.id), data: JSON.parse(JSON.stringify(s)) });
       }
     });
-    Object.keys(pushed).forEach((k) => {
-      if (k.startsWith('s:') && !seen.has(k)) ops.push({ key: k, ref: sessionRef(k.slice(2)), del: true });
+    Object.keys(Object.assign({}, pushed, inflight)).forEach((k) => {
+      if (k.startsWith('s:') && !seen.has(k) && inflight[k] !== 'del') ops.push({ key: k, hash: 'del', ref: sessionRef(k.slice(2)), del: true });
     });
     if (!ops.length) return;
     if (brake(ops)) return;
 
-    // Se marca como subido ya mismo (así un segundo aviso no duplica el trabajo).
-    ops.forEach((o) => { if (o.del) delete pushed[o.key]; else pushed[o.key] = o.hash; });
+    // Nada se da por subido hasta que la nube lo confirma: si la app se cierra antes, al volver
+    // sigue marcado como pendiente y no se confunde con algo borrado en otro dispositivo.
+    ops.forEach((o) => { inflight[o.key] = o.hash; pushed[o.key] = o.del ? 'del' : '?'; });
     savePushed();
     S.commit(true);                                      // guarda los updatedAt sin disparar otra subida
 
-    // Firestore permite hasta 500 operaciones por lote; se usan lotes de 400.
-    const commits = [];
-    for (let i = 0; i < ops.length; i += 400) {
-      const batch = db.batch();
-      ops.slice(i, i + 400).forEach((o) => (o.del ? batch.delete(o.ref) : batch.set(o.ref, o.data)));
-      commits.push(batch.commit());
-    }
+    const who = uid;
+    const settle = (chunk, ok) => {
+      if (uid !== who) return false;                     // cambió la cuenta mientras tanto
+      chunk.forEach((o) => {
+        if (inflight[o.key] !== o.hash) return;          // ya hay un envío más nuevo de este documento
+        delete inflight[o.key];
+        if (!ok) return;                                 // queda '?' / 'del': se vuelve a pedir
+        if (o.del) delete pushed[o.key]; else pushed[o.key] = o.hash;
+      });
+      savePushed();
+      hasPending = Object.keys(inflight).length > 0;
+      return true;
+    };
 
-    const token = ++pendingToken;
     hasPending = true;
     refreshStatus();
-    Promise.all(commits).then(() => {
-      if (token !== pendingToken) return;
-      hasPending = false; hadError = false; Cloud.lastError = '';
-      refreshStatus();
-    }, (err) => {
-      console.error('Error al subir:', err);
-      // Se reintenta en el próximo cambio. Un borrado fallido queda marcado en `pushed` para volver a pedirlo.
-      ops.forEach((o) => { if (o.del) pushed[o.key] = 'del'; else delete pushed[o.key]; });
-      savePushed();
-      hasPending = false; hadError = true;
-      Cloud.lastError = err.code === 'permission-denied'
-        ? 'Esta cuenta no tiene permiso para guardar datos.'
-        : (err.message || String(err));
-      refreshStatus();
-    });
+    // Firestore permite hasta 500 operaciones por lote; se usan lotes de 400.
+    for (let i = 0; i < ops.length; i += 400) {
+      const chunk = ops.slice(i, i + 400);
+      const batch = db.batch();
+      chunk.forEach((o) => (o.del ? batch.delete(o.ref) : batch.set(o.ref, o.data)));
+      batch.commit().then(() => {
+        if (!settle(chunk, true)) return;
+        hadError = false; Cloud.lastError = '';
+        refreshStatus();
+      }, (err) => {
+        console.error('Error al subir:', err);           // se reintenta en el próximo cambio
+        if (!settle(chunk, false)) return;
+        hadError = true;
+        Cloud.lastError = err.code === 'permission-denied'
+          ? 'Esta cuenta no tiene permiso para guardar datos.'
+          : (err.message || String(err));
+        refreshStatus();
+      });
+    }
   }
 
   /** Freno de subida masiva: si esta subida reemplazaría o borraría más de MASS_LIMIT sesiones que ya
@@ -579,7 +613,7 @@
    *  Devuelve true si NO hay que subir (se eligió la nube). */
   const MASS_LIMIT = 3;
   function brake(ops) {
-    const hit = ops.filter((o) => o.key.startsWith('s:') && (o.del || remoteIds.has(o.key.slice(2))));
+    const hit = ops.filter((o) => o.key.startsWith('s:') && (o.del || remoteDocs.has(o.key.slice(2))));
     if (hit.length <= MASS_LIMIT || S.takeBulkOk()) return false;
     const dels = hit.filter((o) => o.del).length, reps = hit.length - dels;
     const what = [reps ? `reemplazar ${reps} sesión(es)` : '', dels ? `borrar ${dels} sesión(es)` : ''].filter(Boolean).join(' y ');

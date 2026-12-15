@@ -6,7 +6,7 @@
    IMPORTANTE: solo toca los archivos de la app, los scripts de las librerías
    (Chart.js y Firebase) y las fotos de "Cómo se hace" (free-exercise-db fijada). El tráfico de datos y de login de Firebase pasa
    directo, sin caché: si no, se rompería la sincronización. */
-const CACHE = 'gym-v102';
+const CACHE = 'gym-v103';
 // Fotos de "Cómo se hace": versión fija, no cambian nunca. Caché aparte para que no se borre al subir CACHE.
 const FOTOS_CACHE = 'gym-fotos';
 const FOTOS = 'https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@1932bd844ae839ec2d9bcdc95be43f49636ee0d4/exercises/';
@@ -19,7 +19,7 @@ const LIBS = [
 ];
 const FILES = [
   './', 'index.html', 'styles.css', 'muscles.js', 'fotos.js', 'store.js', 'cloud.js', 'app.js', 'seed.js',
-  'firebase-config.js', 'rutina.json', 'ejemplo.json', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
+  'firebase-config.js', 'ejemplo.json', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
 ];
 
 self.addEventListener('install', (e) => {
@@ -81,9 +81,7 @@ self.addEventListener('fetch', (e) => {
 
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then((cached) => {
-      // Archivos propios: se revalida contra la red ignorando el caché HTTP.
-      const req = own ? new Request(e.request.url, { cache: 'no-cache' }) : e.request;
-      const network = fetch(req).then((res) => {
+      const network = fetch(e.request).then((res) => {
         if (res && (res.ok || res.type === 'opaque')) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(e.request, copy));
