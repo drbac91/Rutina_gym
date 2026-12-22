@@ -1648,21 +1648,28 @@
   }
   const hasLegacyMuscle = (ex) => !!ex.muscles && LEGACY_MUSCLES.some((m) => ex.muscles.primary.includes(m) || ex.muscles.secondary.includes(m));
 
+  /** Devuelve una función: ejercicio → sus músculos (o null). Los de la sesión (ejercicio cambiado fuera de la rutina);
+   *  si no, los de la rutina; si no, los que sugiere el nombre (rutinas cargadas antes de la sugerencia automática).
+   *  Solo se calcula, no se guarda. */
+  function muscleFinder(mm = muscleMap()) {
+    return (ex) => {
+      const k = exKey(ex.name);
+      if (!ex.muscles && !mm.has(k)) mm.set(k, suggestMuscles(ex.name));
+      return ex.muscles || mm.get(k) || null;
+    };
+  }
+
   /** Series por músculo en una semana: principal = 1, secundario = SECONDARY_MUSCLE_FACTOR.
    *  Los ejercicios sin músculos asignados se suman en "unassigned". */
   function muscleSets(week) {
-    const mm = muscleMap(), tot = new Map();
+    const mm = muscleMap(), of = muscleFinder(mm), tot = new Map();
     let unassigned = 0;
     sortedSessions().forEach((s) => {
       if (!s.finished || weekStart(s.date) !== week) return;
       s.exercises.forEach((ex) => {
         const n = ex.sets.filter((st) => st.done).length;
         if (!n) return;
-        const k = exKey(ex.name);
-        // los de la sesión (ejercicio cambiado fuera de la rutina); si no, los de la rutina; si no, los que sugiere
-        // el nombre (rutinas cargadas antes de la sugerencia automática). Solo se calcula, no se guarda.
-        if (!ex.muscles && !mm.has(k)) mm.set(k, suggestMuscles(ex.name));
-        const mu = ex.muscles || mm.get(k);
+        const mu = of(ex);
         if (!mu) { unassigned += n; return; }
         mu.primary.forEach((x) => tot.set(x, (tot.get(x) || 0) + n));
         mu.secondary.forEach((x) => tot.set(x, (tot.get(x) || 0) + n * SECONDARY_MUSCLE_FACTOR));
@@ -2162,7 +2169,7 @@
     addExercise, deleteExercise, reinsertExercise, moveExercise, moveExerciseTo, moveExerciseToDay,
     exKey, joinExercises, splitExercise, aliasesOf, normAliases,
     BARS, BRICK_KG, MUSCLES, LEGACY_MUSCLES, BACK_MUSCLES, E1RM_MAX_REPS, SECONDARY_MUSCLE_FACTOR, EFFECTIVE_RIR_MAX,
-    e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, dayMuscles, DAY_THIRD_MIN, DAY_FULL_MIN, sessionMinutes,
+    e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, muscleFinder, dayMuscles, DAY_THIRD_MIN, DAY_FULL_MIN, sessionMinutes,
     mergeRemoteExtras, bodyweightSeries, bodyweightAt, setBodyweight, deleteBodyweight, normBodyweights, setSessionBodyweight, setSessionExtra, setSessionDeload, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
     isDropExercise, blankDrop, setVolume, groupRuns, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
     bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, bigJump, restSuggest, deloadDue, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
