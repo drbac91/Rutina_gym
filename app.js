@@ -52,6 +52,67 @@
     barbell: icon('<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>'),
   };
 
+  /* ---------- el cuerpo: frente y espalda, con los músculos encendidos ----------
+     Se dibuja la mitad derecha (el eje está en x = 50) y se espeja. */
+  const ARM = 'M67 36.5C75 37 79 43.5 79 52C79.5 60 81 66 82.6 74C84.5 82 86.5 90 87.5 97C88.5 103 83.5 106 81.3 101C78 93 75 86 74 78C72 70 69 62 67 54Z';
+  const LEG = 'M50 100L68.5 99C71.5 112 70.5 126 67.8 138C69.5 146 68.5 156 66.5 165C65 173 64 180 63.8 186C66.5 190 68 193 66 195L57 195C56 190 57 184 56.3 176C54 166 54 156 55 146C53.5 132 51.5 118 50 108Z';
+  const BASE = `M50 24L55.5 24C55.5 31 60 34.5 68 36.5L70 55C69 66 65 74 64.5 84C65 90 67.5 95 68.5 102L50 108Z${ARM}${LEG}`;
+  const HOMBRO = 'M67.5 37.3C75 38 78.6 44 78.4 52C75.5 50 71.5 49.5 69.5 46.5C67.5 43.5 65.5 40 67.5 37.3Z';
+  const BRAZO = 'M70.2 50.6C73 51.3 76 52.4 78 54C78.6 60 79.7 65 80.6 69.6C78 71.4 75.5 70.6 74 68.6C71.6 62.5 69.6 56.5 70.2 50.6Z';
+  const ANTEBRAZO = 'M75 71.8C77.5 73 80 73 81.6 72C83.4 79.5 85 86.5 86 93.5L82 95C78.5 88 75.5 80 75 71.8Z';
+  const CUERPO = [[   // frente
+    ['Cuello', 'M50.7 25.5L54.6 25.5C54.7 29.5 56 32 58.5 33.6L50.7 35Z'], ['Hombros', HOMBRO],
+    ['Pecho', 'M50.7 37.5L64.8 37.5C66.3 41.5 68 45 69 48.6C67 55 60 57.5 50.7 55.5Z'],
+    ['Bíceps', BRAZO], ['Antebrazos', ANTEBRAZO],
+    ['Core', 'M50.7 58L59 58.4L59.4 66L50.7 66ZM50.7 67.4L59.4 67.4L59 75.4L50.7 75.4ZM50.7 76.8L58.8 76.8C59 84 57 92 50.7 98.5ZM60.6 58.2C63.5 57.5 66.5 56 68.6 54C68.8 63 65 71 63.4 80C63 84 62 88 60.2 91Z'],
+    ['Abductores', 'M64.6 88C66.4 92 67.6 96 68 100C65 100.6 62.5 101.6 60 103.4C61.4 98 62.6 93 64.6 88Z'],
+    ['Cuádriceps', 'M57.6 106.4C61 103.6 65 102 68.4 101.8C70.6 114 69.6 126 66.6 136.6C64 140.6 60 140.6 57.4 137.4C55 127 53.8 116 57.6 106.4Z'],
+    ['Aductores', 'M50.7 104.5L56 104.5C53.6 111 53.4 119 54.4 128C52.4 120 50.7 112.5 50.7 104.5Z'],
+  ], [                // espalda
+    ['Cuello', 'M50.7 25.5L54.6 25.5L54.8 29.5L50.7 29.5Z'], ['Hombros', HOMBRO],
+    ['Trapecios', 'M50.7 30.8L55 30.8C56.6 33.6 60.5 35.6 66 37.2C59.5 40.5 55.8 48 50.7 62Z'],
+    ['Espalda media', 'M65 39.4C66.4 43.4 67.8 46.4 69 49.6C63 50 57.6 52.6 54 57C56.6 49 59.6 42.6 65 39.4Z'],
+    ['Dorsales', 'M69.2 51.2C69.6 61 66.4 69.6 62.6 78C57 75 53.4 70.5 52 64.5C55.4 56 61.6 51.6 69.2 51.2Z'],
+    ['Tríceps', BRAZO], ['Antebrazos', ANTEBRAZO],
+    ['Lumbar', 'M50.7 67.5C53 73 57 77 62.6 79.8C62.6 83.5 62.8 86.5 63.4 89.4C58.4 89 54 91 50.7 94.6Z'],
+    ['Glúteos', 'M50.7 97C54.6 91.6 60.6 90.4 65.4 92C68.8 97.6 69.8 104.6 68 110.6C62 114.6 55 114.6 50.7 111Z'],
+    ['Isquiotibiales', 'M52.8 114.6C58 116.4 64 116 68.8 112.8C69.6 122 68.6 131 66.6 139C62.6 137 59.6 137.4 57 140.4C55 131 53.4 123 52.8 114.6Z'],
+    ['Pantorrillas', 'M56.8 146C59.6 141.4 64.6 141.4 67 145C68.6 153 67 163 64.4 170C61.4 172 58.6 171 57.4 168.4C55.4 160 55.4 152 56.8 146Z'],
+  ]];
+  /** Color de cada músculo por grupo (--g-… en styles.css): el mismo en el cuerpo, las listas y los gráficos. */
+  const GRUPO = { Pecho: 'pecho', Hombros: 'hombros', Cuello: 'hombros', Core: 'core', 'Bíceps': 'brazos', 'Tríceps': 'brazos', Antebrazos: 'brazos' };
+  const groupColor = (m) => `var(--g-${GRUPO[m] || ([...S.BACK_MUSCLES, ...S.LEGACY_MUSCLES].includes(m) ? 'espalda' : 'piernas')})`;
+  /** Dibujo decorativo (lo que muestra siempre está también en texto). levels: Map músculo → 0 a 1. */
+  function bodySvg(levels, cls = '') {
+    const lv = (m) => Math.max(levels.get(m) || 0, S.BACK_MUSCLES.includes(m) ? levels.get('Espalda') || 0 : 0);
+    let n = 0;
+    const side = (list, dx) => {
+      const half = `<path class="b0" d="${BASE}"/>` + list.map(([m, d]) => (lv(m)
+        ? `<path class="b1" style="--c:${groupColor(m)};--o:${lv(m).toFixed(2)};--d:${n++}" d="${d}"/>` : `<path class="b2" d="${d}"/>`)).join('');
+      return `<g transform="translate(${dx})"><ellipse class="b0" cx="50" cy="13" rx="8.6" ry="10.6"/>${half}<g transform="matrix(-1 0 0 1 100 0)">${half}</g></g>`;
+    };
+    return `<svg class="body ${cls}" viewBox="10 0 156 198" aria-hidden="true">${side(CUERPO[0], 0)}${side(CUERPO[1], 76)}</svg>`;
+  }
+  /** Músculos de una lista de { principales/secundarios }: principal = 1, secundario = tenue. */
+  function levelsOf(muscles) {
+    const lv = new Map(), up = (m, v) => lv.set(m, Math.max(lv.get(m) || 0, v));
+    muscles.filter(Boolean).forEach((mu) => { mu.primary.forEach((m) => up(m, 1)); mu.secondary.forEach((m) => up(m, .4)); });
+    return lv;
+  }
+  /** Color del ejercicio: el de su primer músculo principal (gris si no se conoce). */
+  const exColor = (find, ex) => { const mu = find(ex); return mu && mu.primary[0] ? groupColor(mu.primary[0]) : 'var(--muted)'; };
+  /** Ejercicios de una sesión con alguna serie ✓. */
+  const doneExs = (s) => s.exercises.filter((ex) => ex.sets.some((st) => st.done));
+  const volumeOf = (s) => s.exercises.reduce((a, ex) => a + ex.sets.filter((x) => x.done).reduce((b, x) => b + S.setVolume(x), 0), 0);
+  /** ['Pecho', 'Bíceps', 'Isquiotibiales'] → "pecho, bíceps e isquiotibiales" */
+  const joinY = (list) => {
+    const l = list.map((x) => x.toLowerCase()), z = l.pop();
+    return l.length ? `${l.join(', ')} ${/^h?i/.test(z) ? 'e' : 'y'} ${z}` : z || '';
+  };
+  /** Pantalla vacía: qué va a aparecer acá y el botón para lograrlo. */
+  const emptyState = (title, text, to, label) => `<div class="empty">${bodySvg(new Map(S.MUSCLES.map((m) => [m, 1])))}
+      <h2>${title}</h2><p>${text}</p><button class="primary" data-act="go-tab" data-to="${to}">${label}</button></div>`;
+
   /* Ayudas: se ven abiertas hasta tocar "Entendido" (se recuerda en este dispositivo); después
      queda un ⓘ junto al título que las vuelve a abrir. Los avisos (sesión de ayer, backup) no van acá. */
   const helpSeen = (id) => !!S.getPref('help.' + id);
@@ -280,9 +341,17 @@
     return r.groups.every((g) => name.includes(norm(g).slice(0, 5))) ? '' : r.groups.join(' · ');
   }
 
+  /** Lo que la tarjeta del día le dice a la persona, según cuándo lo hizo por última vez. */
+  function heroText(last, trained) {
+    if (!trained) return 'Un buen día para arrancar.';
+    if (!last) return 'Todavía no lo hiciste nunca. Hoy se estrena.';
+    const n = daysAgo(last.date);
+    return n <= 0 ? 'Ya lo hiciste hoy. ¿Otra vuelta?' : n > 14 ? `Hace ${n} días que no lo hacés. Te está esperando.` : `La última vez fue ${agoText(last.date)}.`;
+  }
+
   function trainPicker() {
     const days = S.state.routine.days;
-    if (!days.length) return '<h1>Entrenar</h1><p class="empty">No hay días en la rutina. Creá uno en la pestaña Rutina.</p>';
+    if (!days.length) return '<h1>Entrenar</h1>' + emptyState('Tu rutina está vacía', 'Creá el primer día y sus ejercicios para empezar a entrenar.', 'routine', 'Armar mi rutina');
     const stats = S.dayStats();
     const next = suggestedDayId(stats);
     const trained = S.state.sessions.some((s) => s.finished);
@@ -293,18 +362,23 @@
       <div class="note"><b>¿Primera vez?</b> Hay un recorrido de 1 minuto.
         <div class="row" style="margin-top:8px"><button class="primary" data-act="tour">Ver recorrido</button>
         <button data-act="tour-skip">Ahora no</button></div></div>` : '';
+    const find = S.muscleFinder(), dayBody = (d, cls) => bodySvg(levelsOf(d.exercises.map(find)), cls);
     // El día sugerido es el protagonista; los demás quedan en una lista tranquila.
     const nextDay = days.find((d) => d.id === next);
     const hero = nextDay ? `
       <button class="hero block" data-act="start" data-day="${esc(nextDay.id)}">
-        <span class="eyebrow">Sugerido hoy</span>
+        <span class="eyebrow">Hoy toca</span>
         <span class="hero-name">${esc(nextDay.name)}</span>
+        <span class="hero-low"><span class="hero-txt">
         ${dayMusclesText(nextDay) ? `<span class="hero-muscles">${esc(dayMusclesText(nextDay))}</span>` : ''}
-        <span class="hero-meta">${nextDay.exercises.length} ejercicios${when(nextDay)}</span>
+        <span class="hero-meta">${heroText(stats[nextDay.id].last, trained)}</span>
+        <span class="hero-meta">${pl(nextDay.exercises.length, 'ejercicio', 'ejercicios')}</span>
         <span class="hero-go">Empezar ${ICON.arrow}</span>
+        </span>${dayBody(nextDay, 'ink')}</span>
       </button>` : '';
     const others = days.filter((d) => d !== nextDay).map((d) => `
       <button class="day-btn" data-act="start" data-day="${esc(d.id)}">
+        ${dayBody(d, 'mini')}
         <span>${esc(d.name)}${dayMusclesText(d) ? `<small class="day-muscles">${esc(dayMusclesText(d))}</small>` : ''}<small>${d.exercises.length} ejercicios${when(d)}</small></span>
         ${ICON.chevron}
       </button>`).join('');
@@ -965,27 +1039,43 @@
     ui.editId = null;
     toast((editing ? 'Cambios guardados ✓' : 'Sesión guardada ✓') + (empty ? ` · ${empty} vacía(s) sin guardar` : ''));
     go('history');
-    // Resumen sobrio de marcas: solo al terminar una sesión nueva y si hubo alguna.
-    const prs = editing ? [] : S.sessionPRs(live.id);
-    if (prs.length) {
-      await celebrate(prs);
-    }
+    if (!editing) await celebrate(live.id);
     // Se ve dónde quedó la sesión guardada (después de las marcas, que tapan toda la pantalla).
     const saved = $view.querySelector(`article[data-sid="${CSS.escape(live.id)}"]`);
     if (saved && editing) saved.scrollIntoView({ block: 'center' });
     flash(saved);
   }
 
-  /** Marcas nuevas a pantalla completa: número grande y cada logro como "antes → ahora". */
-  function celebrate(prs) {
+  /** Algo imaginable que pese parecido a los kilos de la sesión: "como levantar 4 autos chicos". */
+  const COSAS = [[12000, 'un colectivo', 'colectivos'], [5000, 'un elefante', 'elefantes'], [1000, 'un auto chico', 'autos chicos'],
+    [450, 'un piano de cola', 'pianos de cola'], [150, 'una moto', 'motos'], [70, 'una heladera', 'heladeras']];
+  function likeWhat(vol) {
+    const kg = unit() === 'lb' ? vol * 0.4536 : vol, c = COSAS.find(([w]) => kg >= w);
+    if (!c) return '';
+    const n = Math.round(kg / c[0]);
+    return `más o menos como ${n === 1 ? c[1] : `${n} ${c[2]}`}`;
+  }
+
+  /** Cierre de una sesión nueva, a pantalla completa: el cuerpo que se enciende, las marcas y el total. */
+  function celebrate(id) {
+    const s = S.find(S.state.sessions, id);
+    if (!s) return null;
     const LABEL = { peso: ['Más peso que nunca', 'weight'], '1RM': ['Tu máximo estimado (1 rep)', 'e1rm'], volumen: ['Kilos totales levantados', 'volume'] };
-    const rows = prs.map((p, i) => `<li style="--i:${i}"><b>${esc(p.name)}</b>${p.kinds.map((k) => {
+    const prs = S.sessionPRs(id), find = S.muscleFinder(), exs = doneExs(s);
+    const rows = prs.map((p, i) => `<li style="--i:${i};--c:${exColor(find, p)}"><b>${esc(p.name)}</b>${p.kinds.map((k) => {
       const [label, f] = LABEL[k];
       return `<span>${label}</span><span class="pr-vals">${fmt(p.before[f])} → <em>${fmt(p[f])} ${unit()}</em></span>`;
     }).join('')}</li>`).join('');
     const n = prs.reduce((a, p) => a + p.kinds.length, 0);
-    return choose(n === 1 ? 'marca nueva' : 'marcas nuevas', `<p>Hoy superaste tus límites.</p><ul>${rows}</ul>`,
-      [{ label: 'Listo', value: true, cls: 'primary' }], { cls: 'prs', hero: n });
+    const done = exs.reduce((a, ex) => a + ex.sets.filter((st) => st.done).length, 0), vol = volumeOf(s), min = S.sessionMinutes(s);
+    const g = S.dayMuscles({ exercises: exs.map((ex) => ({ name: ex.name, sets: ex.sets.filter((st) => st.done).length, muscles: find(ex) })) });
+    const worked = !g ? 'Una sesión más en la cuenta.' : g.full ? 'Hoy trabajaste todo el cuerpo.' : `Hoy trabajaste ${joinY(g.groups)}.`;
+    const like = likeWhat(vol);
+    return choose(n ? pl(n, 'marca nueva', 'marcas nuevas') : 'Buen entrenamiento', `<p>${worked}${n ? ' Y superaste tus límites.' : ''}</p>
+      ${rows ? `<ul>${rows}</ul>` : ''}
+      <div class="day-total">${vol ? `<b>${Math.round(vol).toLocaleString('es-AR')} ${unit()}</b><span>levantaste en total${like ? `, ${like}` : ''}</span>` : ''}
+        <span>${pl(done, 'serie', 'series')}${min != null ? ` en ${min} min` : ''}</span></div>`,
+    [{ label: 'Listo', value: true, cls: 'primary' }], { cls: 'prs', hero: bodySvg(levelsOf(exs.map(find))) });
   }
 
   /** Abre la ventana de opciones de finalizar, bloqueando un segundo "Finalizar" mientras está abierta. */
@@ -1000,7 +1090,7 @@
 
   function viewHistory() {
     const list = S.sessions().reverse();
-    if (!list.length) return '<h1>Historial</h1><p class="empty">Todavía no hay sesiones. Empezá por un día en Entrenar</p>';
+    if (!list.length) return '<h1>Historial</h1>' + emptyState('Acá van a quedar tus sesiones', 'Cada día que termines aparece con sus series, sus kilos y los músculos que trabajaste.', 'train', 'Empezar un día');
     // Sin cuenta los datos están solo en este teléfono: cada 10 sesiones sin backup, se recuerda.
     const since = S.sessionsSinceExport();
     const remind = !(window.Cloud && Cloud.user) && since >= 10 ? `
@@ -1012,24 +1102,26 @@
         <button class="primary" data-act="share-go" ${sel.size ? '' : 'disabled'}>Enviar</button>
         <button data-act="share-cancel">Cancelar</button></div>`
       : '<div class="row"><button class="quiet" data-act="share-start">Compartir días por WhatsApp…</button><button class="quiet" data-act="share-week">Resumen de la semana</button></div>';
+    const find = S.muscleFinder();
     return '<h1>Historial</h1>' + remind + bar + list.map((s) => {
-      const vol = s.exercises.reduce((a, ex) => a + ex.sets.filter((x) => x.done)
-        .reduce((b, x) => b + S.setVolume(x), 0), 0);
+      const vol = volumeOf(s);
       const exs = s.exercises.map((ex) => {
         const sets = ex.sets.filter((x) => x.done).map(fmtSet).join(', ');
         if (!sets) return '';
         const extra = exMetrics(ex);
-        return `<div class="hist-ex"><b>${esc(ex.name)}</b>${ex.swappedFrom ? ` <span class="muted">(en lugar de ${esc(ex.swappedFrom)})</span>` : ''} ${sets}${ex.bar != null ? ` <span class="muted">(barra ${fmt(ex.bar)})</span>` : ''}${extra ? ` <span class="muted hist-extra">${extra}</span>` : ''}</div>`;
+        return `<div class="hist-ex"><b><i class="dot" style="background:${exColor(find, ex)}"></i>${esc(ex.name)}</b>${ex.swappedFrom ? ` <span class="muted">(en lugar de ${esc(ex.swappedFrom)})</span>` : ''} ${sets}${ex.bar != null ? ` <span class="muted">(barra ${fmt(ex.bar)})</span>` : ''}${extra ? ` <span class="muted hist-extra">${extra}</span>` : ''}</div>`;
       }).join('');
       return `
       <article class="card ${sel && sel.has(s.id) ? 'picked' : ''}" data-sid="${esc(s.id)}">
         ${sel ? '' : `<details data-id="h:${esc(s.id)}" ${ui.open.has('h:' + s.id) || !s.finished ? 'open' : ''}><summary>`}
+        <div class="hist-sum">${bodySvg(levelsOf(doneExs(s).map(find)), 'mini')}<div>
         <div class="ex-head">
           ${sel ? `<label class="pick"><input type="checkbox" data-pick ${sel.has(s.id) ? 'checked' : ''} aria-label="Elegir esta sesión"></label>` : ''}
           <h3>${esc(s.dayName || 'Sesión')} ${s.finished ? '' : '<span class="badge warn">en curso</span>'}</h3>
           <span class="muted">${esc(fmtDate(s.date))}</span>
         </div>
         <p class="muted">Volumen: ${fmt(vol)} ${unit()}${S.sessionMinutes(s) != null ? ' · ' + S.sessionMinutes(s) + ' min' : ''}${s.bodyweight ? ' · peso corporal ' + fmt(s.bodyweight) + ' ' + unit() : ''}</p>
+        </div></div>
         ${sel ? '' : '</summary>'}
         ${exs}
         ${S.stillSkipped(s).length ? `<div class="hist-ex muted"><span class="warn-txt">Sin hacer (${S.stillSkipped(s).length} de ${s.skipped.length + s.exercises.length}):</span> ${S.stillSkipped(s).map(esc).join(', ')}</div>` : ''}
@@ -1118,9 +1210,7 @@
 
   function viewProgress() {
     const names = S.exerciseNames();
-    if (!names.length) {
-      return progPage('<div class="card"><h2>Por ejercicio</h2><p class="muted">Cuando termines tu primera sesión vas a ver acá el gráfico de cada ejercicio.</p></div>');
-    }
+    if (!names.length) return progPage('');
     if (ui.progKey == null) ui.progKey = S.getPref('progKey');        // el último elegido en este dispositivo
     if (!names.some((n) => n.key === ui.progKey)) {
       // Sin elección guardada: el primer ejercicio de la última sesión terminada (no el primero alfabético).
@@ -1143,8 +1233,10 @@
       varCls = pct > 0 ? 'up' : pct < 0 ? 'down' : '';
     }
 
+    // El gráfico y las cifras toman el color del grupo muscular del ejercicio.
+    const color = exColor(S.muscleFinder(), names.find((n) => n.key === ui.progKey));
     return progPage(`
-      <div class="card">
+      <div class="card" ${color === 'var(--muted)' ? '' : `style="--accent:${color}"`}>
         <h2>Por ejercicio</h2>
         <label for="p-ex">Ejercicio</label>
         <select id="p-ex" data-f="prog">${names.map((n) =>
@@ -1169,13 +1261,14 @@
     const body = {
       summary: () => bentoCard() + cyclesCard() + weekCard() + dayChartCard() + cycleChartCard(),
       exercise: () => exerciseHtml + stallsCard(),
-      muscles: () => muscleCard() || '<p class="empty">Terminá una sesión para ver tus series por músculo.</p>',
+      muscles: () => muscleCard(),
       body: () => bodyweightCard(),
-    }[ui.progSec]();
+    };
+    const empty = ui.progSec !== 'body' && !S.exerciseNames().length;   // el peso corporal se puede cargar sin haber entrenado
     return `<h1>Progreso</h1>
       <div class="seg" style="--i:${PROG_SECS.findIndex(([k]) => k === ui.progSec)}" role="group" aria-label="Sección de Progreso">${PROG_SECS.map(([k, label]) =>
         `<button data-act="prog-sec" data-sec="${k}" aria-pressed="${k === ui.progSec}">${label}</button>`).join('')}</div>
-      ${body}`;
+      ${empty ? emptyState('Tu progreso empieza con una sesión', 'Cuando termines la primera vas a ver acá tus kilos, tus marcas y qué músculos trabajaste.', 'train', 'Empezar un día') : body[ui.progSec]()}`;
   }
 
   /* ---------- 1RM estimado, semana, músculos, estancamientos y peso corporal ---------- */
@@ -1227,7 +1320,7 @@
     const max = Math.max(1, ...list.map((x) => x.sets));
     const rows = list.map((x) => `
         <div class="mrow ${x.sets ? '' : 'zero'}"><span class="mname">${esc(x.muscle)}${S.LEGACY_MUSCLES.includes(x.muscle) ? ' (por revisar)' : ''}</span>
-          <span class="mbar"><i style="width:${Math.round((x.sets / max) * 100)}%"></i></span>
+          <span class="mbar"><i style="width:${Math.round((x.sets / max) * 100)}%;background:${groupColor(x.muscle)}"></i></span>
           <b>${fmt(x.sets)}</b></div>`).join('');
     return `
       <div class="card">
@@ -1235,7 +1328,7 @@
         <label for="p-week">Semana</label>
         <select id="p-week" data-f="progweek">${weeks.map((w) =>
           `<option value="${esc(w)}" ${w === ui.progWeek ? 'selected' : ''}>Semana del ${esc(fmtShort(w))}</option>`).join('')}</select>
-        ${rows ? `<div class="mlist">${rows}</div>` : '<p class="muted chart-empty">Ningún ejercicio de esa semana tiene músculos asignados. Asignalos en Rutina (abrí cada ejercicio).</p>'}
+        ${rows ? `${bodySvg(new Map(list.filter((x) => x.sets).map((x) => [x.muscle, .3 + .7 * x.sets / max])), 'week')}<div class="mlist">${rows}</div>` : '<p class="muted chart-empty">Ningún ejercicio de esa semana tiene músculos asignados. Asignalos en Rutina (abrí cada ejercicio).</p>'}
         ${list.some((x) => !x.sets) ? '<p class="muted"><span class="warn-txt">En naranja:</span> músculos de tu rutina que esa semana no entrenaste.</p>' : ''}
         ${unassigned ? `<p class="muted">${unassigned} serie(s) de ejercicios sin músculos asignados no se cuentan.</p>` : ''}
         <p class="muted">Músculo principal = 1 serie · secundario = ${fmt(S.SECONDARY_MUSCLE_FACTOR)}.</p>
@@ -1539,7 +1632,7 @@
       return;
     }
     const { points } = S.progress(ui.progKey);
-    const css = getComputedStyle(document.documentElement);
+    const css = getComputedStyle(canvas);   // la tarjeta puede tener el color de un grupo muscular
     const c = (v) => css.getPropertyValue(v).trim();
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', 'Peso máximo y volumen por sesión: '
@@ -1799,8 +1892,14 @@
     const id = S.getPref('palette');
     return PALETTES.some((p) => p.id === id) ? id : 'lima';
   };
-  const applyPalette = () => { document.documentElement.dataset.palette = currentPalette(); };
+  const applyPalette = () => {
+    const root = document.documentElement;
+    root.dataset.palette = currentPalette();
+    const bg = getComputedStyle(root).getPropertyValue('--bg').trim();   // la barra del teléfono, del mismo color que el fondo
+    if (bg) document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.content = bg; });
+  };
   applyPalette();
+  matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { applyPalette(); if (ui.tab === 'progress') drawChart(); });
 
   function paletteRow() {
     const now = currentPalette();
@@ -2653,6 +2752,7 @@ Si entendiste, pedime la rutina.`;
       /* --- datos --- */
       case 'help-reset': S.resetHelp(); ui.helpOpen.clear(); toast(S.opt('help') ? 'Las ayudas vuelven a verse' : 'Listo. Para verlas, prendé "Ayudas y explicaciones"'); render(); break;
       case 'tour': runTour(); break;
+      case 'go-tab': go(btn.dataset.to); break;
       case 'tour-skip': S.setPref('tour', 1); render(); break;
       case 'palette': S.setPref('palette', btn.dataset.id); applyPalette(); render(); break;
       case 'help-ok': S.setPref('help.' + btn.dataset.help, 1); ui.helpOpen.delete(btn.dataset.help); render(); break;

@@ -1,8 +1,9 @@
 /* ==========================================================================
    styles.css — Mobile-first. Oscuro por defecto, claro si el sistema lo pide.
-   Sistema visual "un solo acento":
-   - casi negro + un acento lima: el color marca solo lo que importa AHORA
-     (lo sugerido, lo hecho, el botón principal). Todo lo demás es neutro.
+   Sistema visual "el cuerpo que entrenás":
+   - fondo teñido con el acento de la paleta: el acento marca lo que importa AHORA
+     (lo sugerido, lo hecho, el botón principal)
+   - el cuerpo es el protagonista: cada grupo muscular tiene su color, siempre el mismo (--g-…)
    - la jerarquía sale de los números (grandes, tabulares), no de cajas
    - nada de cajas dentro de cajas: los controles se agrupan, las notas son texto
    - barra flotante de material translúcido; el contenido de #view pasa por debajo
@@ -11,13 +12,13 @@
    ========================================================================== */
 :root {
   color-scheme: dark;
-  --bg: #09090b;
-  --card: #151517;
-  --fill: #232326;            /* campos y botones secundarios */
-  --fill-press: #303034;
+  --bg: #182319;
+  --card: #273428;
+  --fill: #3a4a3c;            /* campos y botones secundarios */
+  --fill-press: #495b4b;
   --sep: rgba(255, 255, 255, .09);
   --text: #f5f5f7;
-  --muted: #92929a;
+  --muted: #b4c0b4;
   /* acento: --accent para texto y líneas, --accent-fill para superficies */
   --accent: #c6f432;
   --accent-fill: #c6f432;
@@ -27,11 +28,14 @@
   --ok: #c6f432;
   --warn: #ffb020;
   --warn-bg: rgba(255, 176, 32, .13);
-  --danger: #ff5c52;
+  --danger: #ff7268;
   --danger-bg: rgba(255, 92, 82, .14);
+  /* un color por grupo muscular: cuerpo, listas y gráficos (GRUPO en app.js). Lejos de --warn y --danger. */
+  --g-pecho: #ff86c2; --g-espalda: #74b8ff; --g-hombros: #bda6ff; --g-brazos: #4bdccf; --g-core: #b9c2d0; --g-piernas: #84de72;
+  --round: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif;
   /* materiales translúcidos */
-  --bar: rgba(34, 34, 38, .72);
-  --material: rgba(44, 44, 48, .78);
+  --bar: rgba(48, 62, 50, .78);
+  --material: rgba(56, 72, 58, .84);
   --pop: 0 12px 32px rgba(0, 0, 0, .45);
   --shadow: 0 0 0 transparent;
   /* movimiento */
@@ -45,63 +49,76 @@
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --bg: #f3f3f0;
+    --bg: #f0f7dc;
     --card: #ffffff;
-    --fill: #eeeeea;
-    --fill-press: #e2e2dd;
+    --fill: #f2f5e8;
+    --fill-press: #e4e8d3;
     --sep: rgba(20, 20, 16, .1);
     --text: #111113;
-    --muted: #68686e;
+    --muted: #616553;
     --accent: #456f00;
     --accent-fill: #c6f432;
     --accent-text: #0b0d02;
     --accent-soft: rgba(120, 170, 0, .14);
     --accent-line: rgba(90, 140, 0, .4);
     --ok: #456f00;
-    --warn: #a34f00;
+    --warn: #964800;
     --warn-bg: rgba(255, 149, 0, .14);
-    --danger: #d0241b;
+    --danger: #c01d15;
     --danger-bg: rgba(215, 0, 21, .09);
-    --bar: rgba(255, 255, 255, .74);
-    --material: rgba(255, 255, 255, .86);
+    --g-pecho: #b8246f; --g-espalda: #1763b8; --g-hombros: #6c43cf; --g-brazos: #00706e; --g-core: #566174; --g-piernas: #2a741e;
+    --bar: rgba(255, 255, 255, .8);
+    --material: rgba(255, 255, 255, .9);
     --pop: 0 12px 32px rgba(20, 20, 16, .16);
     --shadow: 0 1px 2px rgba(20, 20, 16, .05);
   }
 }
 
-/* Paletas: solo cambian el acento; lima es la de fábrica (los valores de arriba).
+/* Paletas: cambian el acento y tiñen el fondo; lima es la de fábrica (los valores de arriba).
    Cada una trae su versión clara. No usar naranja ni rojo: se confundirían con --warn y --danger.
    Si se agrega una, sumarla también a PALETTES en app.js. */
 :root[data-palette="menta"] {
+  --bg: #15201d; --card: #24302c; --fill: #384743; --fill-press: #465953; --muted: #b1beba; --bar: rgba(48, 64, 59, .78); --material: rgba(55, 72, 67, .84);
   --accent: #3ee6b0; --accent-fill: #3ee6b0; --accent-text: #02100c; --ok: #3ee6b0;
   --accent-soft: rgba(62, 230, 176, .13); --accent-line: rgba(62, 230, 176, .34);
 }
 :root[data-palette="celeste"] {
+  --bg: #151c21; --card: #232c31; --fill: #374249; --fill-press: #44515a; --muted: #b1b9be; --bar: rgba(47, 58, 65, .78); --material: rgba(54, 66, 73, .84);
   --accent: #5cc8ff; --accent-fill: #5cc8ff; --accent-text: #020d14; --ok: #5cc8ff;
   --accent-soft: rgba(92, 200, 255, .13); --accent-line: rgba(92, 200, 255, .34);
 }
 :root[data-palette="violeta"] {
+  --bg: #181521; --card: #272331; --fill: #3c3748; --fill-press: #4b4559; --muted: #b5b1be; --bar: rgba(53, 47, 65, .78); --material: rgba(60, 55, 73, .84);
   --accent: #b69cff; --accent-fill: #b69cff; --accent-text: #0c0816; --ok: #b69cff;
   --accent-soft: rgba(182, 156, 255, .13); --accent-line: rgba(182, 156, 255, .34);
 }
 :root[data-palette="rosa"] {
+  --bg: #20151b; --card: #30242a; --fill: #473840; --fill-press: #59464f; --muted: #beb1b8; --bar: rgba(64, 48, 56, .78); --material: rgba(72, 55, 64, .84);
   --accent: #ff7ab8; --accent-fill: #ff7ab8; --accent-text: #16040d; --ok: #ff7ab8;
   --accent-soft: rgba(255, 122, 184, .13); --accent-line: rgba(255, 122, 184, .34);
 }
 @media (prefers-color-scheme: light) {
   :root[data-palette="menta"] {
+    --bg: #dff6ef; --card: #ffffff; --fill: #e8f5f1; --fill-press: #d3e8e2; --muted: #53655f;
+    --bar: rgba(255, 255, 255, .8); --material: rgba(255, 255, 255, .9);
     --accent: #00705a; --ok: #00705a;
     --accent-soft: rgba(62, 230, 176, .14); --accent-line: rgba(0, 112, 90, .4);
   }
   :root[data-palette="celeste"] {
+    --bg: #e3f2fb; --card: #ffffff; --fill: #e8f0f5; --fill-press: #d3e0e8; --muted: #535e65;
+    --bar: rgba(255, 255, 255, .8); --material: rgba(255, 255, 255, .9);
     --accent: #00639b; --ok: #00639b;
     --accent-soft: rgba(92, 200, 255, .14); --accent-line: rgba(0, 99, 155, .4);
   }
   :root[data-palette="violeta"] {
+    --bg: #efeafc; --card: #ffffff; --fill: #ece8f5; --fill-press: #dad3e8; --muted: #585365;
+    --bar: rgba(255, 255, 255, .8); --material: rgba(255, 255, 255, .9);
     --accent: #6a3fd1; --ok: #6a3fd1;
     --accent-soft: rgba(182, 156, 255, .14); --accent-line: rgba(106, 63, 209, .4);
   }
   :root[data-palette="rosa"] {
+    --bg: #fcebf4; --card: #ffffff; --fill: #f5e8ee; --fill-press: #e8d3de; --muted: #65535c;
+    --bar: rgba(255, 255, 255, .8); --material: rgba(255, 255, 255, .9);
     --accent: #b81e6b; --ok: #b81e6b;
     --accent-soft: rgba(255, 122, 184, .14); --accent-line: rgba(184, 30, 107, .4);
   }
@@ -129,15 +146,19 @@ svg.i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width:
 
 /* ---------- tipografía: espaciado según el tamaño ---------- */
 h1 {
-  font-size: 2.125rem; line-height: 1.08; font-weight: 600;
+  font-size: 2.125rem; line-height: 1.08; font-weight: 700;
   letter-spacing: -.03em;                     /* los títulos grandes se aprietan */
   margin: 24px 0 18px;
 }
+h1, h2, h3, .hero-name, .hero-go, .stat b, .tile b, .day-total b, .prs .pr-vals { font-family: var(--round); }
 h2 { font-size: 1.125rem; line-height: 1.2; font-weight: 600; margin: 0 0 6px; }
 h3 { font-size: 1.125rem; line-height: 1.22; font-weight: 600; margin: 0; }
 p { margin: 6px 0; }
 .muted { color: var(--muted); font-size: .9063rem; }
-.empty { color: var(--muted); text-align: center; padding: 56px 12px; }
+.empty { color: var(--muted); text-align: center; padding: 40px 12px; }
+.empty .body { height: 176px; margin-bottom: 20px; }
+.empty h2 { color: var(--text); font-size: 1.375rem; }
+.empty p { max-width: 32ch; margin: 0 auto 20px; }
 b { font-weight: 600; }
 .eyebrow { display: block; font-size: .875rem; font-weight: 500; }
 
@@ -239,19 +260,43 @@ body.kb #tabs { display: none; }
 #tabs button.active svg { stroke: var(--accent); stroke-width: 2.1; }
 
 /* ---------- entrenar: elegir el día ---------- */
-.hero {                     /* lo que toca hoy: el único bloque de color de la pantalla */
+.hero {                     /* lo que toca hoy, con el cuerpo de ese día encendido */
+  position: relative; overflow: hidden; isolation: isolate;
   display: flex; flex-direction: column; align-items: flex-start; text-align: left;
-  min-height: 184px; padding: 20px 20px 16px; margin-bottom: 12px;
-  border-radius: var(--radius);
+  padding: 20px; margin-bottom: 12px;
+  border-radius: 28px;
   background: var(--accent-fill); color: var(--accent-text);
 }
+.hero::before {             /* luz detrás del cuerpo */
+  content: ""; position: absolute; z-index: -1; right: -56px; bottom: -72px; width: 288px; height: 288px;
+  border-radius: 50%; background: #fff; opacity: .34;
+}
 .hero:active { background: var(--accent-fill); filter: brightness(.94); }
-.hero .eyebrow { opacity: .68; }
-.hero-name { font-size: 2.5rem; line-height: 1.05; font-weight: 600; letter-spacing: -.03em; margin-top: 6px; overflow-wrap: anywhere; }
-.hero-meta { font-size: .9375rem; font-weight: 500; opacity: .72; margin-top: 4px; }
-.hero-muscles { font-size: 1.0625rem; font-weight: 600; opacity: .9; margin-top: 6px; overflow-wrap: anywhere; }   /* grupos del día */
-.hero .warn-txt { color: inherit; }
-.hero-go { display: inline-flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 16px; font-size: 1.0625rem; font-weight: 600; }
+.hero-low { display: flex; gap: 8px; width: 100%; flex: 1; align-items: flex-end; }
+.hero-txt { flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; align-items: flex-start; }
+.hero .body { height: 168px; margin: 0 -8px -4px 0; }
+.hero-name { font-size: 2.125rem; line-height: 1.06; font-weight: 700; letter-spacing: -.025em; margin: 4px 0 8px; overflow-wrap: anywhere; }
+.hero-muscles { font-size: 1.0625rem; font-weight: 600; margin-bottom: 6px; overflow-wrap: anywhere; }   /* grupos del día */
+.hero-meta { font-size: .9375rem; font-weight: 500; margin-bottom: 4px; }
+.hero-go { display: inline-flex; align-items: center; gap: 8px; margin-top: auto; padding: 12px 18px; border-radius: 99px; background: var(--accent-text); color: var(--accent-fill); font-size: 1.0625rem; font-weight: 600; }
+
+/* ---------- el cuerpo ---------- */
+.body { display: inline-block; aspect-ratio: 156 / 198; flex: none; }
+.body .b0 { fill: var(--muted); opacity: .3; }
+.body .b2 { fill: var(--card); opacity: .45; }
+.body .b1 { fill: var(--c); opacity: var(--o); }
+.body.ink .b0 { fill: var(--accent-text); opacity: .16; }
+.body.ink .b2 { display: none; }
+.body.ink .b1 { fill: var(--accent-text); }
+.body.mini { height: 52px; }
+.body.mini .b2 { display: none; }
+.body.week { display: block; height: 208px; margin: 20px auto 4px; }
+/* Los músculos se encienden de a uno. */
+@keyframes lit { from { opacity: 0; } to { opacity: var(--o); } }
+#view.enter .hero .b1, .prs .b1 { animation: lit .35s calc(.15s + var(--d) * 70ms) ease-out both; }
+.dot { display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; }
+.hist-sum { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; }
+.hist-sum .ex-head { display: block; }   /* la fecha, debajo del nombre */
 .daylist { padding: 4px 0; }
 .day-btn {
   display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; width: 100%;
@@ -260,8 +305,8 @@ body.kb #tabs { display: none; }
 }
 .day-btn:active { transform: none; background: var(--fill); }
 .day-btn + .day-btn { box-shadow: inset 0 .5px 0 var(--sep); }
-.day-btn > span:first-child { min-width: 0; }
-.day-btn > svg { color: var(--muted); }
+.day-btn > span { flex: 1; min-width: 0; }
+.day-btn > svg.i { color: var(--muted); }
 .day-btn small { color: var(--muted); display: block; font-size: .8438rem; font-weight: 400; margin-top: 2px; }
 .day-btn small.day-muscles { color: var(--text); font-weight: 500; }
 .card > .day-muscles { margin: 2px 4px 4px; font-size: .875rem; font-weight: 500; color: var(--muted); }
@@ -382,6 +427,10 @@ button.quiet:active { background: none; opacity: .6; }
 .tile b { display: block; font-size: 1.75rem; line-height: 1.1; font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .tile b.tile-num { font-size: 3rem; line-height: 1; }
 .tile.warn b { color: var(--warn); }
+.tile:first-child { background: var(--accent-fill); color: var(--accent-text); padding: 18px 20px; border-radius: var(--radius); }   /* el ciclo en curso */
+.tile:first-child span { color: inherit; font-size: .9375rem; font-weight: 500; }
+.tile:first-child .tile-bar { position: relative; background: none; box-shadow: inset 0 0 0 99px rgba(0, 0, 0, .16); }
+.tile:first-child .tile-bar i { position: relative; background: var(--accent-text); }
 .tile span { display: block; margin-top: 4px; font-size: .75rem; line-height: 1.25; color: var(--muted); overflow-wrap: anywhere; }
 .tile-bar { height: 6px; margin-top: 12px; border-radius: 99px; background: var(--fill); overflow: hidden; }
 .tile-bar i { display: block; height: 100%; background: var(--accent-fill); border-radius: 99px; }
@@ -672,7 +721,8 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .6; }
   .stepper button { min-width: 36px; width: 36px; }
   .stepper input { font-size: 1.0625rem; }
   .ex .row button { padding: 0 8px; font-size: 1rem; }   /* "✓ Completar" en una sola línea */
-  .hero-name { font-size: 2.125rem; }
+  .hero-name { font-size: 1.75rem; }
+  .hero .body { height: 140px; }
   .stat b { font-size: 1.25rem; }
   .seg button { font-size: .75rem; }
 }
@@ -733,15 +783,21 @@ button.pal[aria-checked="true"] { color: var(--text); font-weight: 600; }
 /* ---------- marcas nuevas: pantalla completa ---------- */
 .sheet-bg.prs { background: var(--bg); align-items: stretch; padding: 0; }
 .prs .sheet { width: 100%; max-width: 480px; margin: 0 auto; max-height: none; height: 100%; overflow-y: auto; border-radius: 0;
-  background: var(--bg); text-align: center; padding: calc(32px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom)); }
-.prs .pr-n { font-size: 7rem; font-weight: 600; line-height: 1; color: var(--accent); animation: pr-pop .5s cubic-bezier(.2, 1.6, .4, 1) both; }
-.prs ul { list-style: none; padding: 0; margin: 24px 0 0; text-align: left; }
-.prs li { display: flex; flex-direction: column; background: var(--card); border-radius: var(--radius-sm); padding: 12px 16px; margin-bottom: 8px;
+  background: var(--bg); text-align: center; padding: calc(32px + env(safe-area-inset-top)) 20px 0; }
+.prs .pr-n .body { height: min(208px, 26vh); }
+.prs h2 { font-size: 2.125rem; font-weight: 700; letter-spacing: -.025em; margin: 12px 0 4px; color: var(--accent); }
+.prs .sheet { display: flex; flex-direction: column; }
+.prs .stack { position: sticky; bottom: 0; margin: auto -20px 0; padding: 12px 20px calc(24px + env(safe-area-inset-bottom)); background: var(--bg); }
+.day-total { margin-top: 20px; }
+.day-total b { display: block; font-size: 2.5rem; line-height: 1.1; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.day-total span { display: block; color: var(--muted); margin-top: 4px; }
+.prs ul { list-style: none; padding: 0; margin: 16px 0 0; text-align: left; }
+.prs li { box-shadow: inset 4px 0 0 var(--c); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; background: var(--card); border-radius: var(--radius-sm); padding: 12px 16px; margin-bottom: 8px;
   animation: enter .4s calc(.25s + var(--i) * .12s) both; }
-.prs li span { color: var(--muted); }
-.prs li .pr-vals { font-size: 1.25rem; }
+.prs li b { grid-column: 1 / -1; }
+.prs li span { color: var(--muted); font-size: .875rem; }
+.prs li .pr-vals { text-align: right; font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
 .prs li em { color: var(--text); font-style: normal; font-weight: 600; }
-@keyframes pr-pop { from { opacity: 0; transform: scale(.4); } }
 
 /* ---------- crítica de diseño 2026-12-14 ---------- */
 .set:not(.done) .rir, .ssset:not(.done) .rir { display: none; }   /* el RIR se anota después de hacer la serie */
