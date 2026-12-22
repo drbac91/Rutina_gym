@@ -226,7 +226,16 @@ body.kb #tabs { display: none; }
 }
 #tabs button:active { transform: scale(.93); }
 #tabs button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-#tabs button.active { color: var(--text); background: var(--fill); }
+#tabs button.active { color: var(--text); }
+/* La pastilla se desliza a la pestaña activa (--i = posición; la pone app.js). */
+#tabs::before, .seg::before {
+  content: ""; position: absolute; z-index: -1; top: 4px; bottom: 4px; left: 4px;
+  width: calc((100% - 8px - (var(--n) - 1) * 2px) / var(--n)); border-radius: 24px; background: var(--fill);
+  transform: translateX(calc(var(--i, 0) * (100% + 2px))); transition: transform .28s var(--ease-out);
+}
+#tabs { --n: 5; }
+.seg { --n: 4; }
+#tabs::before { will-change: transform; }
 #tabs button.active svg { stroke: var(--accent); stroke-width: 2.1; }
 
 /* ---------- entrenar: elegir el día ---------- */
@@ -356,7 +365,9 @@ button.quiet:active { background: none; opacity: .6; }
 }
 .seg button { flex: 1; min-width: 0; min-height: 44px; padding: 0 2px; border-radius: var(--radius-ctl); background: none; color: var(--muted); font-size: .8438rem; }
 .seg button:active { background: none; }
-.seg button[aria-pressed="true"] { background: var(--fill); color: var(--text); }
+.seg button[aria-pressed="true"] { color: var(--text); }
+.seg::before { border-radius: var(--radius-ctl); }
+.still, .still::before, .still::after { transition: none !important; }   /* ubicar sin animar, para que después se deslice desde ahí */
 .chart-box { position: relative; height: 240px; }
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 16px; margin-top: 16px; }
 .stat { padding: 0 10px; box-shadow: inset .5px 0 0 var(--sep); }
@@ -490,10 +501,38 @@ button.info { position: relative; }
 #view.enter > .seg, #view.enter > .sess-bar { animation: none; }     /* sticky: sin esto, el transform lo despega un instante */
 @keyframes enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
+/* ---------- microinteracciones ---------- */
+/* Destello: "esto es lo que cambió". */
+@keyframes flash { from { background-color: var(--accent-line); } }
+#view .flash { animation: flash 1.1s ease-out; }
+#view.enter > .flash { animation: enter .3s var(--ease-out) both, flash 1.1s ease-out; }
+.setw.flash, .ssline.flash, .bwrow.flash { border-radius: var(--radius-ctl); }
+/* Lo que se despliega aparece en su lugar, sin salto seco. */
+.ex.opened > :not(.ex-head), details.opened > :not(summary) { animation: enter .22s var(--ease-out) both; }
+.field-err { margin: 6px 2px 10px; }
+.barpick.invalid { border-radius: 4px; box-shadow: 0 0 0 8px var(--danger-bg); }
+.barpick.invalid + .field-err { margin-top: 16px; }
+/* Hojas: manija para arrastrar, y salida más corta que la entrada. */
+.grab { height: 28px; margin: -24px -20px 0; touch-action: none; cursor: grab; }
+.grab::before { content: ""; display: block; width: 36px; height: 5px; margin: 0 auto; border-radius: 99px; background: var(--muted); opacity: .5; transform: translateY(10px); }
+.sheet #sheet-t { touch-action: none; }
+.prs .grab { display: none; }
+.sheet { transition: transform .25s var(--ease-out); }
+.sheet-bg.out { pointer-events: none; animation: sheet-fade-out .18s ease-in both; }
+.sheet-bg.out .sheet { animation: sheet-down .18s ease-in both; }
+@keyframes sheet-fade-out { to { opacity: 0; } }
+@keyframes sheet-down { to { transform: translateY(100%); } }
+/* Gráficos: el valor del punto bajo el dedo. */
+.svgchart svg, #chart { touch-action: pan-y; }
+.scrub { min-height: 2.8em; margin: 4px 0 0; font-size: .875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.scrub-ln { stroke: var(--text); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+
 /* ---------- accesibilidad ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
   button:active, #tabs button:active { transform: none; }
+  #view .flash { box-shadow: inset 0 0 0 2px var(--accent); }   /* mismo aviso, sin movimiento */
+  .sheet-bg.out { opacity: 0; }
 }
 @media (prefers-reduced-transparency: reduce) {
   .login::before { display: none; }
@@ -653,6 +692,10 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .6; }
 }
 .opt input[type="checkbox"]:checked { background: var(--accent-fill); }
 .opt input[type="checkbox"]:checked::after { transform: translateX(20px); }
+/* La perilla se estira al apretar. */
+.opt input[type="checkbox"]::after { transition: transform .2s var(--ease-out), width .2s var(--ease-out); }
+.opt:active input[type="checkbox"]::after { width: 32px; }
+.opt:active input[type="checkbox"]:checked::after { transform: translateX(15px); }
 .opt input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .opt input[type="checkbox"], .opt input[type="checkbox"]::after { transition: none; } }
 
