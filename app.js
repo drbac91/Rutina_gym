@@ -79,7 +79,7 @@
     ['Isquiotibiales', 'M52.8 114.6C58 116.4 64 116 68.8 112.8C69.6 122 68.6 131 66.6 139C62.6 137 59.6 137.4 57 140.4C55 131 53.4 123 52.8 114.6Z'],
     ['Pantorrillas', 'M56.8 146C59.6 141.4 64.6 141.4 67 145C68.6 153 67 163 64.4 170C61.4 172 58.6 171 57.4 168.4C55.4 160 55.4 152 56.8 146Z'],
   ]];
-  /** Color de cada músculo por grupo (--g-… en styles.css): el mismo en el cuerpo, las listas y los gráficos. */
+  /** Color de cada músculo por grupo (--g-… en styles.css): el mismo en el cuerpo y en las listas. Los gráficos usan el acento del tema. */
   const GRUPO = { Pecho: 'pecho', Hombros: 'hombros', Cuello: 'hombros', Core: 'core', 'Bíceps': 'brazos', 'Tríceps': 'brazos', Antebrazos: 'brazos' };
   const groupColor = (m) => `var(--g-${GRUPO[m] || ([...S.BACK_MUSCLES, ...S.LEGACY_MUSCLES].includes(m) ? 'espalda' : 'piernas')})`;
   /** Dibujo decorativo (lo que muestra siempre está también en texto). levels: Map músculo → 0 a 1. */
@@ -1233,10 +1233,8 @@
       varCls = pct > 0 ? 'up' : pct < 0 ? 'down' : '';
     }
 
-    // El gráfico y las cifras toman el color del grupo muscular del ejercicio.
-    const color = exColor(S.muscleFinder(), names.find((n) => n.key === ui.progKey));
     return progPage(`
-      <div class="card" ${color === 'var(--muted)' ? '' : `style="--accent:${color}"`}>
+      <div class="card">
         <h2>Por ejercicio</h2>
         <label for="p-ex">Ejercicio</label>
         <select id="p-ex" data-f="prog">${names.map((n) =>
@@ -1632,7 +1630,7 @@
       return;
     }
     const { points } = S.progress(ui.progKey);
-    const css = getComputedStyle(canvas);   // la tarjeta puede tener el color de un grupo muscular
+    const css = getComputedStyle(document.documentElement);
     const c = (v) => css.getPropertyValue(v).trim();
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', 'Peso máximo y volumen por sesión: '

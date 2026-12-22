@@ -30,7 +30,7 @@
   --warn-bg: rgba(255, 176, 32, .13);
   --danger: #ff7268;
   --danger-bg: rgba(255, 92, 82, .14);
-  /* un color por grupo muscular: cuerpo, listas y gráficos (GRUPO en app.js). Lejos de --warn y --danger. */
+  /* un color por grupo muscular: cuerpo y listas (GRUPO en app.js). Lejos de --warn y --danger. */
   --g-pecho: #ff86c2; --g-espalda: #74b8ff; --g-hombros: #bda6ff; --g-brazos: #4bdccf; --g-core: #b9c2d0; --g-piernas: #84de72;
   --round: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif;
   /* materiales translúcidos */
