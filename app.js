@@ -84,6 +84,41 @@
     toastTimer = setTimeout(() => t.classList.remove('show'), action ? 10000 : 2600);
   }
 
+  /** Destello corto en lo que acaba de cambiar (una fila copiada, la sesión recién guardada). */
+  function flash(...els) {
+    els.filter(Boolean).forEach((el) => {
+      clearTimeout(el.flashT);
+      el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+      el.flashT = setTimeout(() => el.classList.remove('flash'), 1200);
+    });
+  }
+  /** Series (sin ✓) del ejercicio i en pantalla: la fila, o su línea si está en superserie. */
+  const setRows = (i) => [...$view.querySelectorAll(`.ssline[data-ex="${i}"], .ex[data-ex="${i}"]:not(.superset) .setw`)]
+    .filter((x) => !x.closest('.ssset.done') && !x.querySelector('.set.done'));
+  const byId = (id) => $view.querySelector(`[data-id="${CSS.escape(id)}"]`);
+
+  /** Error junto al campo que falta: lo marca, lleva hasta ahí y queda hasta que se corrige. */
+  function fieldErr(el, msg) {
+    if (!el) { toast(msg); return; }
+    clearErr();
+    const p = document.createElement('p');
+    p.className = 'err field-err'; p.setAttribute('role', 'alert'); p.textContent = msg;
+    el.closest('.setw, .barpick, .bwform, label').after(p);
+    el.classList.add('invalid'); el.setAttribute('aria-invalid', 'true');
+    if (el.matches('input')) el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+  function clearErr() {
+    document.querySelectorAll('.field-err').forEach((x) => x.remove());
+    document.querySelectorAll('[aria-invalid]').forEach((x) => { x.classList.remove('invalid'); x.removeAttribute('aria-invalid'); });
+  }
+  $view.addEventListener('input', (e) => { if (e.target.hasAttribute('aria-invalid')) clearErr(); }, true);
+  const needBar = (card) => fieldErr(card.querySelector('.barpick.need'), 'Elegí la barra de hoy para poder marcar');
+  const needReps = (box) => fieldErr([...box.querySelectorAll('.setw')].concat(box.matches('.setw') ? box : [])
+    .filter((w) => !w.querySelector('.set.done, .ssset.done'))
+    .flatMap((w) => [...w.querySelectorAll('input[data-f="reps"], input[data-f="dreps"]')]).find((x) => !(S.parseNum(x.value) > 0)
+      && (x.dataset.f === 'reps' || x.value || x.closest('.dropline').querySelector('.stepper input').value)), 'Cargá las repeticiones para poder marcar');
+
   /** Por encima de esto, antes de marcar se pregunta "¿seguro?" (casi siempre es un error de tipeo). */
   const MAX_KG = 400, MAX_REPS = 100;
   /** "1.000" / "2.500": punto de miles, que se leería como 1 kg. Se rechaza: los decimales van con coma. */
@@ -99,12 +134,13 @@
     const sheet = box.querySelector('.sheet');
     sheet.tabIndex = -1;
     const back = [document.getElementById('view'), document.getElementById('tabs'),
-      ...document.querySelectorAll('.sheet-bg')].filter((el) => el !== box && !el.inert);
+      ...document.querySelectorAll('.sheet-bg:not(.out)')].filter((el) => el !== box && !el.inert);
     back.forEach((el) => { el.inert = true; });
     document.body.appendChild(box);
     sheet.focus({ preventScroll: true });
     return () => {
-      box.remove();
+      box.classList.add('out'); box.inert = true;      // sale con una animación corta; lo de atrás ya responde
+      setTimeout(() => box.remove(), 180);
       back.forEach((el) => { el.inert = false; });
       if (before && before.isConnected) before.focus({ preventScroll: true });
     };
@@ -117,20 +153,43 @@
       box.className = 'sheet-bg' + (extra ? ' ' + extra.cls : '');
       box.innerHTML = `
         <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-t">
+          <div class="grab" aria-hidden="true"></div>
           ${extra ? `<div class="pr-n">${extra.hero}</div>` : ''}
           <h2 id="sheet-t">${esc(title)}</h2>
           ${!html ? '' : extra ? `<div>${html}</div>` : `<p class="muted">${html}</p>`}
           <div class="stack">${options.map((o, i) =>
             `<button class="block ${o.cls || ''}" data-i="${i}">${esc(o.label)}</button>`).join('')}</div>
         </div>`;
-      const close = (v) => { document.removeEventListener('keydown', key, true); release(); resolve(v); };
+      let open = true, drag = null, dragged = false;
+      const close = (v) => { if (!open) return; open = false; document.removeEventListener('keydown', key, true); release(); resolve(v); };
       const key = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); close(null); } };
       box.addEventListener('click', (ev) => {
-        if (Date.now() - opened < 450) return;
+        if (dragged || Date.now() - opened < 450) return;
         const b = ev.target.closest('button[data-i]');
         if (b) close(options[+b.dataset.i].value);
         else if (ev.target === box) close(null);
       });
+      // Arrastrar hacia abajo desde la manija o el título = tocar afuera (cerrar sin elegir).
+      const sheet = box.querySelector('.sheet');
+      box.addEventListener('pointerdown', (ev) => {
+        dragged = false;
+        if (box.matches('.prs') || !ev.isPrimary || !ev.target.closest('.grab, #sheet-t')) return;
+        drag = { y: ev.clientY, t: Date.now(), dy: 0 };
+      });
+      box.addEventListener('pointermove', (ev) => {
+        if (!drag) return;
+        drag.dy = Math.max(0, ev.clientY - drag.y);
+        if (drag.dy > 4) dragged = true;
+        sheet.style.cssText = `animation:none;transition:none;transform:translateY(${drag.dy}px)`;
+      });
+      const drop = (ev) => {
+        if (!drag) return;
+        const { dy, t } = drag; drag = null;
+        if (ev.type === 'pointerup' && (dy > 110 || (dy > 30 && dy / (Date.now() - t) > .5))) {
+          sheet.style.animation = ''; close(null);
+        } else sheet.style.cssText = 'animation:none';
+      };
+      box.addEventListener('pointerup', drop); box.addEventListener('pointercancel', drop);
       document.addEventListener('keydown', key, true);
       const release = modal(box);
     });
@@ -753,7 +812,7 @@
   function refreshCard(card, exs) {
     const all = exs.every((e) => e.done);
     card.classList.toggle('done', all);
-    if (all) { const next = card.parentElement.querySelector('.ex:not(.done)'); if (next) next.classList.remove('min'); }   // se abre el que sigue
+    if (all) { const next = card.parentElement.querySelector('.ex:not(.done)'); if (next && next.classList.contains('min')) { next.classList.remove('min'); next.classList.add('opened'); next.querySelector('.fold').setAttribute('aria-expanded', 'true'); } }   // se abre el que sigue
     card.querySelectorAll('.setw').forEach((w, j) => {
       const done = exs.every((e) => e.sets[j] && e.sets[j].done);
       const row = w.querySelector('.set, .ssset');
@@ -911,6 +970,10 @@
     if (prs.length) {
       await celebrate(prs);
     }
+    // Se ve dónde quedó la sesión guardada (después de las marcas, que tapan toda la pantalla).
+    const saved = $view.querySelector(`article[data-sid="${CSS.escape(live.id)}"]`);
+    if (saved && editing) saved.scrollIntoView({ block: 'center' });
+    flash(saved);
   }
 
   /** Marcas nuevas a pantalla completa: número grande y cada logro como "antes → ahora". */
@@ -1110,7 +1173,7 @@
       body: () => bodyweightCard(),
     }[ui.progSec]();
     return `<h1>Progreso</h1>
-      <div class="seg" role="group" aria-label="Sección de Progreso">${PROG_SECS.map(([k, label]) =>
+      <div class="seg" style="--i:${PROG_SECS.findIndex(([k]) => k === ui.progSec)}" role="group" aria-label="Sección de Progreso">${PROG_SECS.map(([k, label]) =>
         `<button data-act="prog-sec" data-sec="${k}" aria-pressed="${k === ui.progSec}">${label}</button>`).join('')}</div>
       ${body}`;
   }
@@ -1221,6 +1284,8 @@
         ${recent ? `<div class="bwlist">${recent}</div>` : ''}
       </div>`;
   }
+
+  const bwRow = (date) => { const b = $view.querySelector(`[data-act="bw-del"][data-date="${date}"]`); return b && b.parentElement; };
 
   /** Gráfico de línea en SVG propio (mismo estilo que los demás): 1RM estimado o peso corporal. */
   function svgLine({ labels, values, name, titles, width }) {
@@ -1439,7 +1504,30 @@
         });
       }
     });
+    document.querySelectorAll('.svgchart svg').forEach((svg) => {
+      svg.insertAdjacentHTML('beforeend', '<line class="scrub-ln" y1="26" y2="180" visibility="hidden"/>');
+      svg.insertAdjacentHTML('afterend', '<p class="scrub">Deslizá el dedo por el gráfico para ver cada valor.</p>');
+    });
   }
+  /** Valor de cada punto al pasar el dedo (o el mouse): los <title> del SVG no se ven en el celular. */
+  function scrub(e) {
+    const svg = e.target.closest && e.target.closest('.svgchart svg');
+    if (!svg) return;
+    const box = svg.getBoundingClientRect(), px = (e.clientX - box.left) * svg.viewBox.baseVal.width / box.width;
+    const bars = svg.querySelectorAll('rect.bar'), marks = bars.length ? bars : svg.querySelectorAll('circle.pt:has(title)');
+    let best = null, at = 0;
+    marks.forEach((m) => {
+      const x = m.tagName === 'rect' ? +m.getAttribute('x') + m.getAttribute('width') / 2 : +m.getAttribute('cx');
+      if (!best || Math.abs(x - px) < Math.abs(at - px)) { best = m; at = x; }
+    });
+    if (!best) return;
+    const ln = svg.querySelector('.scrub-ln');
+    ln.setAttribute('x1', at); ln.setAttribute('x2', at);
+    ln.setAttribute('y2', Math.max(...[...svg.querySelectorAll('line:not(.scrub-ln)')].map((l) => +l.getAttribute('y2')))); ln.setAttribute('visibility', 'visible');
+    svg.nextElementSibling.textContent = best.querySelector('title').textContent;
+  }
+  $view.addEventListener('pointerdown', scrub);
+  $view.addEventListener('pointermove', scrub);
 
   /** Dibuja el gráfico: peso máximo (línea) y volumen (barras). */
   function drawChart() {
@@ -1957,6 +2045,7 @@ Si entendiste, pedime la rutina.`;
     document.querySelectorAll('#tabs button').forEach((b) => {
       const on = b.dataset.tab === ui.tab;
       b.classList.toggle('active', on);
+      if (on) b.parentElement.style.setProperty('--i', [...b.parentElement.children].indexOf(b));
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     const y = $view.scrollTop;
@@ -2070,6 +2159,7 @@ Si entendiste, pedime la rutina.`;
       if (inp && inp !== document.activeElement) {
         inp.value = f.endsWith('reps') ? (newV ?? '') : fmt(newV);
         if (!f.endsWith('reps')) updateTot(inp, st2, c.ex);
+        flash(inp.closest('.stepper') || inp);
       }
     }
     if (rec.length) S.commit();
@@ -2156,7 +2246,7 @@ Si entendiste, pedime la rutina.`;
       ph.remove();
       if (commitDrop && slot !== from) {
         S.moveExerciseTo(section.dataset.day, el.dataset.id, slot);
-        render();
+        render(); flash(byId(el.dataset.id));
       }
     };
     const move = (ev) => { y = ev.clientY; };
@@ -2172,8 +2262,11 @@ Si entendiste, pedime la rutina.`;
 
   let lastComplete = { card: null, t: 0 };   // último toque en "✓ Completar" (para ignorar el doble toque)
   $view.addEventListener('click', async (e) => {
+    const sum = e.target.closest('summary');          // al abrir algo plegado, el contenido aparece con suavidad
+    if (sum && !sum.parentElement.open) sum.parentElement.classList.add('opened');
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
+    clearErr();
     const act = btn.dataset.act;
     const c = ctx(btn);
 
@@ -2214,7 +2307,7 @@ Si entendiste, pedime la rutina.`;
         break;
       case 'how': showHow(btn.dataset.name); break;
       case 'fold': {
-        const min = c.card.classList.toggle('min');
+        const min = c.card.classList.toggle('min'); c.card.classList.add('opened');
         ui.fold.set(c.s.id + ':' + c.card.dataset.ex, min); btn.setAttribute('aria-expanded', !min);
         break;
       }
@@ -2231,7 +2324,7 @@ Si entendiste, pedime la rutina.`;
             setWeight(st, ex, 'd' + LOAD_KEY[mode], val(p.drop.weight + (p.verdict === 'subir' && !g.micro ? step : 0))); st.drop.reps = p.drop.reps;
           }
         });
-        S.commit(); render();
+        S.commit(); render(); flash(...setRows(btn.dataset.i));
         toast('Cargado en las series sin ✓', { label: 'Deshacer', fn: () => {
           if (currentSession() !== s) { toast('Ya no se puede deshacer'); return; }
           ex.sets = JSON.parse(before); S.commit(); render();
@@ -2249,8 +2342,8 @@ Si entendiste, pedime la rutina.`;
         // Una serie (o la serie completa de una superserie): todos los ejercicios del grupo a la vez.
         const sts = c.exs.map((e) => e.sets[c.j]).filter(Boolean);
         const turnOn = !sts.every((x) => x.done);
-        if (turnOn && c.exs.some((e) => e.usesBar && e.bar == null)) { toast('Primero elegí la barra (arriba)'); break; }
-        if (turnOn && !sts.every(setValid)) { toast('Cargá las repeticiones primero'); break; }
+        if (turnOn && c.exs.some((e) => e.usesBar && e.bar == null)) { needBar(c.card); break; }
+        if (turnOn && !sts.every(setValid)) { needReps(c.row); break; }
         if (turnOn && !okToMark(c.exs.flatMap((e) => (e.sets[c.j] ? warnings(c.s, e, [e.sets[c.j]]) : [])))) break;
         sts.forEach((x) => { x.done = turnOn; });
         c.exs.forEach(syncEx); S.commit(); refreshCard(c.card, c.exs);
@@ -2286,6 +2379,7 @@ Si entendiste, pedime la rutina.`;
           e.done = false;
         });
         S.commit(); render();
+        flash([...$view.querySelectorAll(`.ex[data-ex="${c.idxs[0]}"] .setw`)].pop());
         break;
       case 'complete-ex': {
         // Un doble toque marcaba y enseguida desmarcaba todo (el botón cambia en el mismo lugar).
@@ -2294,7 +2388,7 @@ Si entendiste, pedime la rutina.`;
         if (c.exs.every((e) => e.done)) {
           c.exs.forEach((e) => { e.sets.forEach((st) => { st.done = false; }); e.done = false; });
         } else {
-          if (c.exs.some((e) => e.usesBar && e.bar == null)) { toast('Primero elegí la barra (arriba)'); break; }
+          if (c.exs.some((e) => e.usesBar && e.bar == null)) { needBar(c.card); break; }
           const lines = c.exs.flatMap((e) => {
             const toMark = e.sets.filter((st) => !st.done && setValid(st));
             return [...noWeight(c.s, e, toMark), ...warnings(c.s, e, toMark)];
@@ -2302,7 +2396,7 @@ Si entendiste, pedime la rutina.`;
           if (!okToMark(lines)) break;
           let skipped = 0;
           c.exs.forEach((e) => { e.sets.forEach((st) => { if (setValid(st)) st.done = true; else skipped++; }); syncEx(e); });
-          if (skipped) toast(`${skipped} serie(s) sin reps quedaron sin marcar`);
+          if (skipped) { S.commit(); refreshCard(c.card, c.exs); needReps(c.card); break; }   // lleva a la primera sin reps
         }
         S.commit(); refreshCard(c.card, c.exs);
         if (c.exs.every((e) => e.done)) { haptic(18); restMark(c.s); }
@@ -2317,7 +2411,7 @@ Si entendiste, pedime la rutina.`;
         const inp = document.querySelector('[data-swap]');
         const name = inp ? inp.value.trim() : '';
         const { s } = c, i = ui.swap && ui.swap.sid === (s && s.id) ? ui.swap.i : -1;
-        if (!name) { toast('Escribí el ejercicio nuevo'); break; }
+        if (!name) { fieldErr(inp, 'Escribí el ejercicio nuevo'); break; }
         const snap = JSON.stringify(s.exercises);
         if (S.swapExercise(s, i, name) < 0) { toast('Es el mismo ejercicio'); break; }
         ui.swap = null; render();
@@ -2375,14 +2469,18 @@ Si entendiste, pedime la rutina.`;
       case 'bw-save': {
         const kgEl = document.getElementById('bw-kg'), dEl = document.getElementById('bw-date');
         const kg = S.parseNum(kgEl.value);
-        if (kg == null || Number.isNaN(kg) || kg <= 0 || kg >= 500) { kgEl.classList.add('invalid'); toast('Cargá un peso válido'); break; }
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dEl.value)) { toast('Elegí una fecha'); break; }
+        if (kg == null || Number.isNaN(kg) || kg <= 0 || kg >= 500) { fieldErr(kgEl, 'Cargá un peso válido, por ejemplo 78,5'); break; }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dEl.value)) { fieldErr(dEl, 'Elegí una fecha'); break; }
         S.setBodyweight(dEl.value, kg); toast('Peso guardado ✓'); render();
+        flash(bwRow(dEl.value));
         break;
       }
-      case 'bw-del':
-        if (confirm('¿Borrar este registro de peso?')) { S.deleteBodyweight(btn.dataset.date); render(); }
+      case 'bw-del': {
+        const { date } = btn.dataset, old = S.bodyweightSeries().find((x) => x.date === date);
+        S.deleteBodyweight(date); render();
+        if (old) toast('Peso borrado', { label: 'Deshacer', fn: () => { S.setBodyweight(date, old.kg); render(); flash(bwRow(date)); } });
         break;
+      }
       case 'muscle': {                               // ninguno → principal → secundario → ninguno
         const id = btn.closest('[data-id]').dataset.id;
         const ex = S.find(S.find(S.state.routine.days, btn.closest('[data-day]').dataset.day).exercises, id);
@@ -2503,7 +2601,7 @@ Si entendiste, pedime la rutina.`;
         const to = await choose(`Mover "${ex.name}"`, 'Pasa al final del día que elijas, con su nombre, series y notas. El historial no se toca.', [
           ...S.state.routine.days.filter((d) => d.id !== dayId).map((d) => ({ label: d.name, value: d.id })),
           { label: 'Cancelar', value: null }]);
-        if (to && S.moveExerciseToDay(dayId, id, to)) { ui.open.add(id); toast('Ejercicio movido'); render(); }
+        if (to && S.moveExerciseToDay(dayId, id, to)) { ui.open.add(id); toast('Ejercicio movido'); render(); flash(byId(id)); }
         break;
       }
       case 'join-ex': {
@@ -2522,14 +2620,12 @@ Si entendiste, pedime la rutina.`;
       case 'del-ex': {
         const dayId = btn.closest('[data-day]').dataset.day, id = btn.closest('[data-id]').dataset.id;
         const ex = S.find(S.find(S.state.routine.days, dayId).exercises, id);
-        if (confirm(`¿Borrar "${ex.name}" de la rutina? El historial no se borra. Si te arrepentís, tenés unos segundos para deshacerlo.`)) {
-          const day = S.find(S.state.routine.days, dayId), index = day.exercises.findIndex((x) => x.id === id);
-          S.backup('borrar ejercicio');
-          S.deleteExercise(dayId, id); render();
-          toast(`"${ex.name}" borrado`, { label: 'Deshacer', fn: () => {
-            toast(S.reinsertExercise(dayId, ex, index) ? 'Ejercicio recuperado ✓' : 'Ya no se puede deshacer'); render();
-          } });
-        }
+        const day = S.find(S.state.routine.days, dayId), index = day.exercises.findIndex((x) => x.id === id);
+        S.backup('borrar ejercicio');
+        S.deleteExercise(dayId, id); render();
+        toast(`"${ex.name}" borrado`, { label: 'Deshacer', fn: () => {
+          toast(S.reinsertExercise(dayId, ex, index) ? 'Ejercicio recuperado ✓' : 'Ya no se puede deshacer'); render(); flash(byId(id));
+        } });
         break;
       }
 
@@ -2566,7 +2662,14 @@ Si entendiste, pedime la rutina.`;
         S.markExported(); toast('Backup descargado'); if (ui.tab === 'history') render();
         break;
       case 'export-csv': download(`historial-gym-${S.todayStr()}.csv`, S.exportCSV(), 'text/csv;charset=utf-8'); toast('CSV descargado'); break;
-      case 'prog-sec': ui.progSec = btn.dataset.sec; S.setPref('progSec', ui.progSec); render(); $view.scrollTop = 0; break;
+      case 'prog-sec': {
+        const from = btn.parentElement.style.getPropertyValue('--i');
+        ui.progSec = btn.dataset.sec; S.setPref('progSec', ui.progSec); render(); $view.scrollTop = 0;
+        const seg = $view.querySelector('.seg'), to = seg.style.getPropertyValue('--i');   // la pastilla sale de donde estaba
+        seg.classList.add('still'); seg.style.setProperty('--i', from); void getComputedStyle(seg, '::before').transform;
+        seg.classList.remove('still'); seg.style.setProperty('--i', to);
+        break;
+      }
       case 'import-json': document.getElementById('file').click(); break;
       case 'restore-backup': {
         if (confirm(`¿Volver a cómo estaba la app: ${btn.dataset.label.toLowerCase()}?\n\nLo de ahora queda guardado.`)) {
@@ -2583,7 +2686,9 @@ Si entendiste, pedime la rutina.`;
       }
       case 'restore-cloud': {
         if (!confirm(`¿Volver a cómo estaba la app: ${btn.dataset.label.toLowerCase()}?\n\nLo de ahora queda guardado.`)) break;
-        Cloud.restoreBackup(btn.dataset.id).then((ok) => { if (ok) { toast('Listo ✓'); go('history'); } else alert('No se pudo volver a esa fecha.'); },
+        const label = btn.innerHTML;
+        btn.disabled = true; btn.textContent = 'Trayendo la copia…';
+        Cloud.restoreBackup(btn.dataset.id).finally(() => { btn.disabled = false; btn.innerHTML = label; }).then((ok) => { if (ok) { toast('Listo ✓'); go('history'); } else alert('No se pudo volver a esa fecha.'); },
           () => alert('No se pudo leer esa copia de la nube.'));
         break;
       }
@@ -2728,7 +2833,12 @@ Si entendiste, pedime la rutina.`;
       if (ex) S.setExRpe(ex, el.value === '' ? null : Number(el.value));
       return;
     }
-    if (el.dataset.opt) { S.setOpt(el.dataset.opt, el.checked); render(); return; }
+    if (el.dataset.opt) {
+      S.setOpt(el.dataset.opt, el.checked); render();
+      const sw = $view.querySelector(`[data-opt="${el.dataset.opt}"]`);   // se redibujó: la perilla se desliza igual
+      if (sw) { sw.classList.add('still'); sw.checked = !el.checked; void getComputedStyle(sw, '::after').transform; sw.classList.remove('still'); sw.checked = el.checked; }
+      return;
+    }
     if (el.dataset.f === 'date') {
       const s = currentSession();
       if (s && el.value) { s.date = el.value; S.commit(); }
