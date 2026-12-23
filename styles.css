@@ -676,6 +676,7 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .6; }
 .svgchart svg { display: block; max-width: 100%; }
 .svgchart .ax { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
 .svgchart .ax.acc { fill: var(--accent); }
+.svgchart .yr { stroke: var(--muted); stroke-opacity: .5; stroke-dasharray: 2 4; }
 .svgchart .lg { font-size: 12px; fill: var(--muted); }
 .svgchart .bar { fill: var(--muted); fill-opacity: .3; }
 .svgchart .ln { fill: none; stroke: var(--accent); stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }

@@ -1364,7 +1364,7 @@
   function bodyweightCard() {
     const t = S.bodyweightTrend();
     const recent = S.bodyweightSeries().slice(-5).reverse().map((x) => `
-        <div class="bwrow"><span>${esc(fmtDate(x.date))}</span><b>${fmt(x.kg)} ${unit()}</b>
+        <div class="bwrow"><span>${esc(fmtDateYear(x.date))}</span><b>${fmt(x.kg)} ${unit()}</b>
           <button class="x" data-act="bw-del" data-date="${esc(x.date)}" aria-label="Borrar el registro del ${esc(fmtShort(x.date))}">${ICON.close}</button></div>`).join('');
     const many = t && t.pts.length >= 2;
     const head = !t ? '' : `
@@ -1411,7 +1411,8 @@
   const bwRow = (date) => { const b = $view.querySelector(`[data-act="bw-del"][data-date="${date}"]`); return b && b.parentElement; };
 
   /** Gráfico de línea en SVG propio (mismo estilo que los demás): 1RM estimado o peso corporal.
-   *  Con `dates`, los puntos se separan según los días que pasaron entre uno y otro. */
+   *  Con `dates`, los puntos se separan según los días que pasaron entre uno y otro y, si abarcan
+   *  más de un año, una línea punteada marca cada 1 de enero con su año. */
   function svgLine({ labels, values, name, titles, width, dates }) {
     const W = Math.max(240, Math.floor(width)), H = 210;
     const padL = 40, padR = 12, padT = 30, padB = 30;
@@ -1422,7 +1423,14 @@
     const ts = dates && dates.map((d) => +toDate(d));
     const x = (i) => padL + (n === 1 ? iw / 2 : iw * (ts ? (ts[i] - ts[0]) / (ts[n - 1] - ts[0]) : i / (n - 1)));
     const y = (v) => padT + ih - ((v - lo) / (hi - lo)) * ih;
+    const y0 = dates ? +dates[0].slice(0, 4) : 0, y1 = dates ? +dates[n - 1].slice(0, 4) : 0;
     let g = '';
+    for (let yr = y0 + 1; yr <= y1; yr++) {
+      const at = (d) => padL + (iw * (+toDate(d) - ts[0])) / (ts[n - 1] - ts[0]);
+      const x0 = at(yr + '-01-01'), x1 = yr === y1 ? W - padR : at(yr + 1 + '-01-01');
+      g += `<line x1="${x0.toFixed(1)}" x2="${x0.toFixed(1)}" y1="${padT}" y2="${padT + ih}" class="yr"/>`;
+      if (x1 - x0 >= 32) g += `<text x="${(x0 + 4).toFixed(1)}" y="${padT + ih - 5}" class="ax">${yr}</text>`;
+    }
     for (let k = 0; k <= 4; k += 2) {
       const yy = padT + (ih * k) / 4;
       g += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" style="stroke:var(--sep)" stroke-width="1"/>`;
@@ -1435,8 +1443,8 @@
     labels.forEach((l, i) => {
       const anchor = n > 1 && i === 0 ? 'start' : n > 1 && i === n - 1 ? 'end' : 'middle';
       const show = ts ? i === 0 || i === n - 1 || (x(i) - lastX >= 60 && x(n - 1) - x(i) >= 60) : i % every === 0 || i === n - 1;
-      if (show) lastX = x(i);
-      if (show) g += `<text x="${x(i).toFixed(1)}" y="${H - 10}" text-anchor="${anchor}" class="ax">${esc(l)}</text>`;
+      if (show) lastX = x(i) + (i === 0 && y1 > y0 ? 25 : 0);   // la primera lleva el año: ocupa más
+      if (show) g += `<text x="${x(i).toFixed(1)}" y="${H - 10}" text-anchor="${anchor}" class="ax">${esc(i === 0 && y1 > y0 ? `${l} ${y0}` : l)}</text>`;
     });
     const lg = `<circle cx="${padL + 4}" cy="12" r="4" class="pt"/><text x="${padL + 12}" y="16" class="lg">${esc(name)}</text>`;
     return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name + ': ' + titles.join('. '))}">${lg}${g}</svg>`;
@@ -1604,7 +1612,7 @@
       if (el.dataset.chart === 'bw') {
         const { pts } = S.bodyweightTrend();
         el.innerHTML = svgLine({ width, dates: pts.map((p) => p.date), labels: pts.map((p) => fmtShort(p.date)), values: pts.map((p) => p.kg),
-          name: `Peso corporal (${unit()})`, titles: pts.map((p) => `${fmtShort(p.date)}: ${fmt(p.kg)} ${unit()}`) });
+          name: `Peso corporal (${unit()})`, titles: pts.map((p) => `${fmtDateYear(p.date)}: ${fmt(p.kg)} ${unit()}`) });
         return;
       }
       if (el.dataset.chart === 'week') {
