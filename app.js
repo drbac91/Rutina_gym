@@ -2182,35 +2182,32 @@ Si entendiste, pedime la rutina.`;
 
   /* ---------- actualización automática ----------
      En el iPhone la app instalada puede quedar abierta días sin recargarse, y una versión vieja seguía
-     usándose hasta cerrarla del todo. Ahora, cada vez que vuelve a primer plano, se fija si hay versión
-     nueva (el nombre de la caché en sw.js). Si la hay, no hay una sesión en curso y todavía no tocaste nada, se
-     recarga sola; si la estás usando no se interrumpe (aviso al cambiar de pestaña); si estás entrenando, aparece un aviso con «Actualizar» (lo cargado ya está guardado). */
-  let runningVersion = null, updateReady = false, updateLater = false, touched = false;
+     usándose hasta cerrarla del todo. Ahora, cada vez que vuelve a primer plano, se fija si hay un sw.js nuevo.
+     Cuando termina de bajarse entero (controllerchange): si no hay una sesión en curso y todavía no tocaste
+     nada, se recarga sola; si la estás usando no se interrumpe (aviso al cambiar de pestaña); si estás
+     entrenando, aparece un aviso con «Actualizar» (lo cargado ya está guardado). */
+  const SW = location.protocol.startsWith('http') ? navigator.serviceWorker : null;
+  let updateReady = false, updateLater = false, touched = false;
   document.addEventListener('pointerdown', () => { touched = true; }, true);
-  const versionOf = () => fetch('sw.js', { cache: 'no-store' }).then((r) => r.text())
-    .then((t) => { const m = /const CACHE = '([^']+)'/.exec(t); return m ? m[1] : null; });
   function updateBar() {
     return updateReady ? '<div class="note revisar"><b>Hay una versión nueva de la app.</b> Lo que cargaste ya está guardado.'
       + '<button class="block" style="margin-top:8px" data-act="app-update">Actualizar ahora</button></div>' : '';
   }
-  function checkUpdate() {
-    if (!location.protocol.startsWith('http')) return;
-    versionOf().then((v) => {
-      if (!v) return;
-      if (!runningVersion) { runningVersion = v; return; }
-      if (v === runningVersion) return;
-      if (touched) { updateLater = true; return; }        // la respuesta llegó tarde (mala señal) y ya la está usando
-      if (navigator.serviceWorker) navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
-      const busy = S.state.sessions.some((x) => !x.finished) || ui.editId
-        || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
-      if (!busy) { location.reload(); return; }
-      if (!updateReady) { updateReady = true; render(); }
-    }).catch(() => { /* sin red: se prueba la próxima vez */ });
+  function newVersion() {
+    updateLater = true;
+    if (touched) return;
+    const busy = S.state.sessions.some((x) => !x.finished) || ui.editId
+      || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+    if (!busy) { location.reload(); return; }
+    if (!updateReady) { updateReady = true; render(); }
   }
+  // Sin controlador previo es la primera instalación: no hay versión vieja que cambiar.
+  if (SW && SW.controller) SW.addEventListener('controllerchange', newVersion);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     touched = false;
-    checkUpdate();
+    if (updateLater) newVersion();
+    else if (SW) SW.getRegistration().then((r) => r && r.update()).catch(() => { /* sin red: la próxima vez */ });
     S.dailyBackup();
   });
 
@@ -3214,13 +3211,13 @@ Si entendiste, pedime la rutina.`;
       if (window.Cloud && Cloud.checking && Cloud.remembered()) { painted = true; render(); }
       return ready;
     })
-    .then(() => { S.dailyBackup(); checkUpdate(); })
+    .then(() => { S.dailyBackup(); })
     .then(() => { if (!painted) render(); else if (window.Cloud) Cloud.onChange(); })
     .catch((err) => {
       $view.innerHTML = `<p class="empty">Error al iniciar: ${esc(err.message)}</p>`;
     });
 
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('sw.js').catch(() => { /* sin offline, pero la app sigue */ });
+  if (SW) {
+    SW.register('sw.js').catch(() => { /* sin offline, pero la app sigue */ });
   }
 })();
