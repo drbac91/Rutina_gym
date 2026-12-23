@@ -6,7 +6,7 @@
    IMPORTANTE: solo toca los archivos de la app, los scripts de las librerías
    (Chart.js y Firebase) y las fotos de "Cómo se hace" (free-exercise-db fijada). El tráfico de datos y de login de Firebase pasa
    directo, sin caché: si no, se rompería la sincronización. */
-const CACHE = 'gym-v112';
+const CACHE = 'gym-v113';
 // Fotos de "Cómo se hace": versión fija, no cambian nunca. Caché aparte para que no se borre al subir CACHE.
 const FOTOS_CACHE = 'gym-fotos';
 const FOTOS = 'https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@1932bd844ae839ec2d9bcdc95be43f49636ee0d4/exercises/';
@@ -43,7 +43,8 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== FOTOS_CACHE).map((k) => caches.delete(k))))
+      // solo las propias: Garage Radar comparte el origen drbac91.github.io y guarda las suyas
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('gym-') && k !== CACHE && k !== FOTOS_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
