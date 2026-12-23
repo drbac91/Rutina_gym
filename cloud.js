@@ -23,6 +23,7 @@
   const OWNER_KEY = 'gymapp.owner';      // uid dueño de los datos locales
   const PUSHED_KEY = 'gymapp.pushed';    // { clave: hash } de lo ya subido
   const SKIP_KEY = 'gymapp.skipLogin';   // eligió "usar sin cuenta"
+  const SIGNED_KEY = 'gymapp.signedIn';  // la última vez quedó con la sesión iniciada
   const PUSH_DELAY = 1200;               // ms de espera para agrupar cambios
 
   const Cloud = {
@@ -31,6 +32,7 @@
     status: 'off',          // off | syncing | synced | offline | error
     lastError: '',
     deniedReason: '',                        // 'network': no se pudo verificar la cuenta
+    checking: false,        // todavía no se sabe si hay sesión iniciada (con mala señal puede tardar)
     skipped: false,
     deniedEmail: '',        // cuenta que entró pero no está habilitada en la nube (se cerró su sesión)
     onChange: null,         // la UI se entera de cambios de login/estado
@@ -138,6 +140,11 @@
 
   /* ---------- inicio ---------- */
 
+  /** ¿La última vez quedó con la sesión iniciada? Entonces se muestran sus datos sin esperar a la nube. */
+  Cloud.remembered = () => store.get(SIGNED_KEY) === '1';
+  /** ¿Los datos de este dispositivo son de una cuenta? */
+  Cloud.hasOwner = () => !!store.get(OWNER_KEY);
+
   /** Devuelve una promesa que se resuelve cuando se sabe si hay sesión iniciada. */
   Cloud.init = function () {
     return new Promise((resolve) => {
@@ -150,6 +157,7 @@
         // Caché offline de Firestore; si el navegador no la soporta, igual funciona.
         Promise.resolve(db.enablePersistence({ synchronizeTabs: true })).catch(() => {});
         Cloud.available = true;
+        Cloud.checking = true;
       } catch (e) {
         console.warn('Firebase no se pudo iniciar:', e);
         resolve();
@@ -160,13 +168,14 @@
       let first = true;
       auth.onAuthStateChanged(async (user) => {
         try {
-          if (user) await startSync(user); else stopSync();
+          if (user) await startSync(user); else { store.del(SIGNED_KEY); stopSync(); }
         } catch (e) {
           console.error(e);
           Cloud.lastError = e.message || String(e);
           hadError = true;
           refreshStatus();
         }
+        Cloud.checking = false;
         if (first) { first = false; resolve(); }
         notify();
       });
@@ -237,18 +246,20 @@
     uid = user.uid;
     // Antes de tocar los datos de este dispositivo, se confirma que la cuenta esté habilitada en la
     // nube (firestore.rules). Si no lo está, se cierra su sesión y los datos locales quedan intactos.
-    // Sin conexión no se puede saber: se sigue y, si después la nube la rechaza, onListenError la saca.
-    let verified = false;
-    try { await routineRef().get(); verified = true; } catch (e) {
-      if (e.code === 'permission-denied') { await deny(user); return; }
+    // Quien ya es dueño de estos datos no espera (con mala señal tardaba y la app no abría): si la nube
+    // la rechaza, onListenError la saca. Para cualquier otra cuenta, sin verificar no se toca nada local.
+    if (store.get(OWNER_KEY) !== uid) {
+      try { await routineRef().get(); } catch (e) {
+        await deny(user, e.code === 'permission-denied' ? '' : 'network');
+        return;
+      }
     }
-    // Sin verificar, solo sigue quien ya es dueño de estos datos: si no, nada local se toca.
-    if (!verified && store.get(OWNER_KEY) !== uid) { await deny(user, 'network'); return; }
     Cloud.deniedEmail = '';
     Cloud.deniedReason = '';
     Cloud.user = { uid: user.uid, email: user.email || '', name: user.displayName || '' };
     Cloud.skipped = false;
     store.del(SKIP_KEY);
+    store.set(SIGNED_KEY, '1');
     Cloud.lastError = '';
     hadError = false;
 
@@ -307,6 +318,7 @@
   async function deny(user, reason) {
     Cloud.deniedEmail = (user && user.email) || 'Esta cuenta';
     Cloud.deniedReason = reason || '';
+    store.del(SIGNED_KEY);
     stopSync();
     try { await auth.signOut(); } catch (e) { /* nada */ }
     notify();
@@ -469,7 +481,7 @@
     pushDiff();                                          // sube todo lo local que falte (primer login, cambios offline)
     refreshStatus();
     if (changed) notifyRemote();
-    setTimeout(weeklyBackup, 5000);                      // después de que se acomode todo
+    setTimeout(() => weeklyBackup(), 5000);                      // después de que se acomode todo
   }
 
   /* ---------- copia semanal en la nube ----------
@@ -478,6 +490,7 @@
   const backupsCol = () => base().collection('backups');
   const MAX_CLOUD_BACKUPS = 8;
   const MAX_BACKUP_CHARS = 900000;
+  const BACKUP_RETRY = [30000, 120000];                   // con mala señal se reintenta antes de avisar
   const pipe = (data, stream) => new Response(new Blob([data]).stream().pipeThrough(stream));
   const gzip = async (text) => new Uint8Array(await pipe(text, new CompressionStream('gzip')).arrayBuffer());
   const gunzip = (bytes) => pipe(bytes, new DecompressionStream('gzip')).text();
@@ -488,7 +501,7 @@
     const y = t.getUTCFullYear(), w = Math.ceil(((t - Date.UTC(y, 0, 1)) / 864e5 + 1) / 7);
     return y + '-S' + String(w).padStart(2, '0');
   }
-  async function weeklyBackup() {
+  async function weeklyBackup(tries = 0) {
     if (!Cloud.user || !reconciled || !S.isActive()) return;
     const st = S.state;
     if (!st.sessions.some((x) => x.finished)) return;
@@ -507,6 +520,7 @@
       await Promise.all(old.map((x) => backupsCol().doc(x).delete()));
     } catch (err) {
       console.warn('Copia semanal en la nube:', err);
+      if (tries < BACKUP_RETRY.length) { setTimeout(() => weeklyBackup(tries + 1), BACKUP_RETRY[tries]); return; }
       Cloud.backupError = err && err.code === 'permission-denied' ? 'permiso' : 'error';
     }
   }
