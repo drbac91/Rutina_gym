@@ -804,6 +804,10 @@ button.pal[aria-checked="true"] { color: var(--text); font-weight: 600; }
 .ex .use-goal { display: block; margin-top: 8px; min-height: 44px; width: 100%; }
 .ex .fold { display: inline; background: none; padding: 0; min-height: 0; font: inherit; color: inherit; text-align: left; }
 .ex.min { position: relative; }
+.ex:not(.min) > .ex-head:has(.fold) { position: relative; }
+.ex:not(.min) .fold::after { content: ""; position: absolute; inset: -16px -16px -6px; }   /* abierta: toda la franja del título se toca */
+.ex:not(.min) .fold, .ex:not(.min) .fold:active { transform: none; }
+.ex-head .info { position: relative; z-index: 1; }
 .ex.min > :not(.ex-head) { display: none; }
 .ex.min .fold::after { content: ""; position: absolute; inset: 0; }   /* toda la tarjeta plegada se toca */
 /* Sin la animación de "apretado": al achicarse el botón, la zona de arriba se achicaba con él y el toque fuera del nombre se perdía. */

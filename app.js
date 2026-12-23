@@ -10,6 +10,8 @@
   const ui = {
     swap: null,          // { sid, i }: ejercicio de la sesión con el cuadro "Cambiar" abierto
     fold: new Map(),     // 'sesión:índice' → plegado a mano
+    keep: null,          // 'sesión:índice' que queda abierto aunque esté completo, hasta seguir con otro
+    card: null,          // índice de la última tarjeta tocada (ancla de la pantalla al redibujar)
     tab: 'train',
     editId: null,        // id de una sesión ya terminada que se está editando
     open: new Set(),     // ejercicios del editor que están desplegados
@@ -550,6 +552,7 @@
   function folded(s, i) {
     if (ui.editId || s.finished) return false;
     const k = s.id + ':' + i;
+    if (ui.keep === k) return false;                     // se le acaba de borrar una serie: no se cierra solo
     if (ui.fold.has(k)) return ui.fold.get(k);
     const run = S.groupRuns(s.exercises).find((r) => !r.every((j) => s.exercises[j].done));
     return !run || run[0] !== i;
@@ -1093,7 +1096,7 @@
     if (!list.length) return '<h1>Historial</h1>' + emptyState('Acá van a quedar tus sesiones', 'Cada día que termines aparece con sus series, sus kilos y los músculos que trabajaste.', 'train', 'Empezar un día');
     // Sin cuenta los datos están solo en este teléfono: cada 10 sesiones sin backup, se recuerda.
     const since = S.sessionsSinceExport();
-    const remind = !(window.Cloud && Cloud.user) && since >= 10 ? `
+    const remind = !(window.Cloud && (Cloud.user || Cloud.checking)) && since >= 10 ? `
       <div class="note revisar">Hace <b>${since} entrenamientos</b> que no exportás un backup y tus datos están solo en este teléfono.
         <button class="block" style="margin-top:8px" data-act="export-json">Exportar backup ahora</button></div>` : '';
     const sel = ui.sel;
@@ -1832,6 +1835,7 @@
       return `<div class="card stack"><h2>Cuenta</h2>
         <p class="muted">La sincronización en la nube no está disponible (sin conexión al cargar la app o abierta como archivo). Los datos se guardan solo en este dispositivo.</p></div>`;
     }
+    if (Cloud.checking) return '<div class="card stack"><h2>Cuenta</h2><p class="muted">Conectando con tu cuenta… Podés usar la app igual: lo que cargues se guarda en este teléfono y después se sube.</p></div>';
     if (!Cloud.user) {
       return `<div class="card stack"><h2>Cuenta</h2>
         <p class="muted">Sin sesión: los datos se guardan solo en este dispositivo.</p>
@@ -1848,14 +1852,16 @@
   }
 
   function viewLogin() {
+    // Con datos de una cuenta en el teléfono no se ofrece seguir sin ella (los escondía), salvo que no esté habilitada.
+    const own = Cloud.hasOwner() && !(Cloud.deniedEmail && Cloud.deniedReason !== 'network');
     return `
       <div class="login">
         <div class="logo">${ICON.barbell}</div>
         <h1>Mi Rutina</h1>
-        <p class="muted">Anotá tus entrenamientos: series, pesos y repeticiones. Tus datos se guardan en este teléfono.</p>
+        <p class="muted">${own ? 'Tus entrenamientos siguen guardados. Entrá con tu cuenta para verlos.' : 'Anotá tus entrenamientos: series, pesos y repeticiones. Tus datos se guardan en este teléfono.'}</p>
         ${deniedText() ? `<p class="err">${esc(deniedText())}</p>` : ''}
-        <button class="primary block" data-act="skip-login">Empezar</button>
-        <button class="block" style="margin-top:10px" data-act="login">Entrar con Google</button>
+        ${own ? '' : '<button class="primary block" data-act="skip-login">Empezar</button>'}
+        <button class="block ${own ? 'primary' : ''}" style="margin-top:10px" data-act="login">Entrar con Google</button>
         <p class="muted login-sub">Solo para cuentas habilitadas: guarda también en la nube y sincroniza tus dispositivos.</p>
         <p class="err" id="login-err"></p>
       </div>`;
@@ -2123,7 +2129,7 @@ Si entendiste, pedime la rutina.`;
   const views = { train: viewTrain, history: viewHistory, progress: viewProgress, routine: viewRoutine, data: viewData };
 
   /** Hay nube disponible pero todavía no inició sesión ni eligió "sin cuenta". */
-  const gated = () => !!(window.Cloud && Cloud.available && !Cloud.user && !Cloud.skipped);
+  const gated = () => !!(window.Cloud && Cloud.available && !Cloud.checking && !Cloud.user && !Cloud.skipped);
 
   /** Sesión en curso: baja al primer ejercicio pendiente. Si es el primero, la pantalla queda arriba. */
   function toPending() {
@@ -2134,7 +2140,15 @@ Si entendiste, pedime la rutina.`;
 
   let opening = true;  // al abrir la app también se va al primer pendiente
   let shownDay = '';   // día de la última pantalla dibujada (para detectar el cambio de día)
+  /** Tarjeta que se está usando en la sesión: la última tocada si se ve; si no, la que ocupa el medio. */
+  function anchor() {
+    const seen = [...$view.querySelectorAll('.ex')].map((el) => ({ i: el.dataset.ex, y: el.offsetTop, r: el.getBoundingClientRect() }))
+      .filter((x) => x.r.bottom > 0 && x.r.top < innerHeight);
+    const a = seen.find((x) => x.i === ui.card) || seen.find((x) => x.r.bottom > innerHeight / 2);
+    return a && { i: a.i, top: a.y - $view.scrollTop };   // offsetTop: no cuenta la animación de entrada
+  }
   function render() {
+    if (window.Cloud && Cloud.checking && !Cloud.remembered() && !Cloud.skipped) return;   // sigue en "Cargando…" hasta saber si hay cuenta
     shownDay = S.todayStr();
     document.body.classList.toggle('gate', gated());
     updateSyncBadge();
@@ -2145,8 +2159,11 @@ Si entendiste, pedime la rutina.`;
       if (on) b.parentElement.style.setProperty('--i', [...b.parentElement.children].indexOf(b));
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
-    const y = $view.scrollTop;
+    const y = $view.scrollTop, at = ui.tab === 'train' && anchor();
     $view.innerHTML = updateBar() + views[ui.tab]();
+    // Lo que se pliega o se abre más arriba no corre lo que estás mirando.
+    const same = at && $view.querySelector(`.ex[data-ex="${at.i}"]`);
+    if (same) $view.scrollTop = same.offsetTop - at.top;
     if (ui.tab === 'progress') {
       drawChart(); drawSvgCharts();
       $view.scrollTop = y;   // Safari sube la página mientras los gráficos están vacíos
@@ -2158,9 +2175,10 @@ Si entendiste, pedime la rutina.`;
   /* ---------- actualización automática ----------
      En el iPhone la app instalada puede quedar abierta días sin recargarse, y una versión vieja seguía
      usándose hasta cerrarla del todo. Ahora, cada vez que vuelve a primer plano, se fija si hay versión
-     nueva (el nombre de la caché en sw.js). Si la hay y no hay una sesión en curso, se recarga sola; si
-     estás entrenando, aparece un aviso con «Actualizar» (lo cargado ya está guardado). */
-  let runningVersion = null, updateReady = false;
+     nueva (el nombre de la caché en sw.js). Si la hay, no hay una sesión en curso y todavía no tocaste nada, se
+     recarga sola; si la estás usando no se interrumpe (aviso al cambiar de pestaña); si estás entrenando, aparece un aviso con «Actualizar» (lo cargado ya está guardado). */
+  let runningVersion = null, updateReady = false, updateLater = false, touched = false;
+  document.addEventListener('pointerdown', () => { touched = true; }, true);
   const versionOf = () => fetch('sw.js', { cache: 'no-store' }).then((r) => r.text())
     .then((t) => { const m = /const CACHE = '([^']+)'/.exec(t); return m ? m[1] : null; });
   function updateBar() {
@@ -2173,6 +2191,7 @@ Si entendiste, pedime la rutina.`;
       if (!v) return;
       if (!runningVersion) { runningVersion = v; return; }
       if (v === runningVersion) return;
+      if (touched) { updateLater = true; return; }        // la respuesta llegó tarde (mala señal) y ya la está usando
       if (navigator.serviceWorker) navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
       const busy = S.state.sessions.some((x) => !x.finished) || ui.editId
         || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
@@ -2182,6 +2201,7 @@ Si entendiste, pedime la rutina.`;
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
+    touched = false;
     checkUpdate();
     S.dailyBackup();
   });
@@ -2198,7 +2218,8 @@ Si entendiste, pedime la rutina.`;
   function go(tab) {
     if (tab !== 'train') ui.editId = null;   // salir de Entrenar cierra la edición
     if (tab === 'data' && ui.tab !== 'data') ui.cloudCopies = null;   // al entrar a Opciones se vuelven a pedir
-    ui.tab = tab; ui.sel = null;
+    ui.tab = tab; ui.sel = null; ui.keep = null; ui.card = null;
+    if (updateLater) updateReady = true;
     render();
     $view.classList.remove('enter'); void $view.offsetWidth; $view.classList.add('enter');
     $view.scrollTop = 0;
@@ -2366,6 +2387,8 @@ Si entendiste, pedime la rutina.`;
     clearErr();
     const act = btn.dataset.act;
     const c = ctx(btn);
+    if (c.card) ui.card = c.card.dataset.ex;
+    if (c.s && c.card && ui.keep !== c.s.id + ':' + ui.card) ui.keep = null;   // siguió con otro ejercicio
 
     switch (act) {
       /* --- entrenar --- */
@@ -2404,7 +2427,7 @@ Si entendiste, pedime la rutina.`;
         break;
       case 'how': showHow(btn.dataset.name); break;
       case 'fold': {
-        const min = c.card.classList.toggle('min'); c.card.classList.add('opened');
+        const min = c.card.classList.toggle('min'); c.card.classList.add('opened'); ui.keep = null;
         ui.fold.set(c.s.id + ':' + c.card.dataset.ex, min); btn.setAttribute('aria-expanded', !min);
         break;
       }
@@ -2455,6 +2478,7 @@ Si entendiste, pedime la rutina.`;
       case 'del-set': {
         const { s, exs, j } = c;
         const removed = exs.map((e) => e.sets.splice(j, 1)[0]);   // undefined si ese ejercicio tenía menos series
+        ui.keep = s.id + ':' + c.card.dataset.ex;
         exs.forEach(syncEx); S.commit(); render();
         toast('Serie borrada', { label: 'Deshacer', fn: () => {
           // Solo si sigue siendo la sesión visible (no se terminó ni la reemplazó una versión de la nube).
@@ -3175,10 +3199,15 @@ Si entendiste, pedime la rutina.`;
     Cloud.onRemote = () => { if (typing()) renderPending = true; else render(); };
   }
 
+  let painted = false;   // ya se mostraron los datos sin esperar a la nube
   S.init()
-    .then(() => (window.Cloud ? Cloud.init() : null))
+    .then(() => {
+      const ready = window.Cloud ? Cloud.init() : null;
+      if (window.Cloud && Cloud.checking && Cloud.remembered()) { painted = true; render(); }
+      return ready;
+    })
     .then(() => { S.dailyBackup(); checkUpdate(); })
-    .then(render)
+    .then(() => { if (!painted) render(); else if (window.Cloud) Cloud.onChange(); })
     .catch((err) => {
       $view.innerHTML = `<p class="empty">Error al iniciar: ${esc(err.message)}</p>`;
     });
