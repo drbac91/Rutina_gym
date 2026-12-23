@@ -24,6 +24,7 @@
   const PUSHED_KEY = 'gymapp.pushed';    // { clave: hash } de lo ya subido
   const SKIP_KEY = 'gymapp.skipLogin';   // eligió "usar sin cuenta"
   const SIGNED_KEY = 'gymapp.signedIn';  // la última vez quedó con la sesión iniciada
+  const SLOW_MS = 10000;                 // sin respuesta de la cuenta en este tiempo: se avisa
   const PUSH_DELAY = 1200;               // ms de espera para agrupar cambios
 
   const Cloud = {
@@ -33,6 +34,7 @@
     lastError: '',
     deniedReason: '',                        // 'network': no se pudo verificar la cuenta
     checking: false,        // todavía no se sabe si hay sesión iniciada (con mala señal puede tardar)
+    slow: false,            // checking hace más de SLOW_MS
     skipped: false,
     deniedEmail: '',        // cuenta que entró pero no está habilitada en la nube (se cerró su sesión)
     onChange: null,         // la UI se entera de cambios de login/estado
@@ -165,6 +167,7 @@
       }
       Cloud.skipped = store.get(SKIP_KEY) === '1';
 
+      setTimeout(() => { if (Cloud.checking) { Cloud.slow = true; notify(); } }, SLOW_MS);
       let first = true;
       auth.onAuthStateChanged(async (user) => {
         try {
@@ -175,7 +178,7 @@
           hadError = true;
           refreshStatus();
         }
-        Cloud.checking = false;
+        Cloud.checking = Cloud.slow = false;
         if (first) { first = false; resolve(); }
         notify();
       });
@@ -220,7 +223,8 @@
     // Los datos de este dispositivo son de una cuenta que cerró sesión: sin cuenta no se muestran.
     // Siguen en la nube y en una copia automática que solo esa cuenta puede recuperar (listBackups).
     if (store.get(OWNER_KEY)) {
-      if (unsynced() && !Cloud.confirm('Hay cambios que no llegaron a la nube.\n\nSi seguís sin cuenta se quitan de la pantalla y quedan solo en una copia de este dispositivo. Para subirlos, cancelá y entrá con tu cuenta.\n\n¿Seguir sin cuenta?')) return;
+      if (!Cloud.confirm((unsynced() ? 'Hay cambios que no llegaron a la nube. Para subirlos, cancelá y entrá con tu cuenta.\n\n' : '')
+        + 'Si seguís sin cuenta, los entrenamientos guardados se quitan de la pantalla y queda una copia en este teléfono. Vuelven al entrar con esa cuenta.\n\n¿Seguir sin cuenta?')) return;
       await S.resetToSeed();
       store.del(OWNER_KEY);
     }
@@ -508,13 +512,14 @@
     try {
       const id = weekId(new Date());
       const ref = backupsCol().doc(id);
-      if ((await ref.get()).exists) return;
+      if ((await ref.get()).exists) { Cloud.backupError = ''; return; }
       const text = JSON.stringify(st);
       const doc = { at: Date.now(), sessions: st.sessions.filter((x) => x.finished).length };
       // Un documento de Firestore admite ~1 MB: si el texto no entra, va comprimido (ocupa ~10 veces menos).
       if (text.length <= MAX_BACKUP_CHARS) doc.state = text;
       else doc.gz = global.firebase.firestore.Blob.fromUint8Array(await gzip(text));
       await ref.set(doc);
+      Cloud.backupError = '';
       const all = await backupsCol().get();
       const old = all.docs.map((d) => d.id).sort().reverse().slice(MAX_CLOUD_BACKUPS);
       await Promise.all(old.map((x) => backupsCol().doc(x).delete()));

@@ -1852,8 +1852,7 @@
   }
 
   function viewLogin() {
-    // Con datos de una cuenta en el teléfono no se ofrece seguir sin ella (los escondía), salvo que no esté habilitada.
-    const own = Cloud.hasOwner() && !(Cloud.deniedEmail && Cloud.deniedReason !== 'network');
+    const own = Cloud.hasOwner();   // hay datos de una cuenta: seguir sin ella los esconde, así que queda aparte y pregunta
     return `
       <div class="login">
         <div class="logo">${ICON.barbell}</div>
@@ -1862,6 +1861,7 @@
         ${deniedText() ? `<p class="err">${esc(deniedText())}</p>` : ''}
         ${own ? '' : '<button class="primary block" data-act="skip-login">Empezar</button>'}
         <button class="block ${own ? 'primary' : ''}" style="margin-top:10px" data-act="login">Entrar con Google</button>
+        ${own ? '<button class="link-btn" data-act="skip-login">Usar sin cuenta</button>' : ''}
         <p class="muted login-sub">Solo para cuentas habilitadas: guarda también en la nube y sincroniza tus dispositivos.</p>
         <p class="err" id="login-err"></p>
       </div>`;
@@ -1871,6 +1871,7 @@
   const deniedText = () => (window.Cloud && Cloud.deniedEmail
     ? Cloud.deniedReason === 'network'
       ? 'No se pudo verificar tu cuenta. Revisá la conexión y probá de nuevo: tus datos siguen en este teléfono.'
+      : Cloud.hasOwner() ? `${Cloud.deniedEmail} no está habilitada para guardar en la nube. Entrá con la cuenta que usás siempre: tus datos siguen en este teléfono.`
       : `${Cloud.deniedEmail} no está habilitada para guardar en la nube. Podés usar la app sin cuenta: tus datos quedan en este teléfono.`
     : '');
 
@@ -2148,7 +2149,14 @@ Si entendiste, pedime la rutina.`;
     return a && { i: a.i, top: a.y - $view.scrollTop };   // offsetTop: no cuenta la animación de entrada
   }
   function render() {
-    if (window.Cloud && Cloud.checking && !Cloud.remembered() && !Cloud.skipped) return;   // sigue en "Cargando…" hasta saber si hay cuenta
+    if (window.Cloud && Cloud.checking && !Cloud.remembered() && !Cloud.skipped) {   // "Cargando…" hasta saber si hay cuenta
+      if (!Cloud.slow) return;
+      document.body.classList.add('gate');
+      $view.innerHTML = `<div class="login"><div class="logo">${ICON.barbell}</div><h1>La conexión está lenta</h1>
+        <p class="muted">Todavía no pudimos verificar tu cuenta. Tus entrenamientos siguen guardados en este teléfono.</p>
+        <button class="primary block" data-act="app-update">Reintentar</button></div>`;
+      return;
+    }
     shownDay = S.todayStr();
     document.body.classList.toggle('gate', gated());
     updateSyncBadge();
@@ -2209,7 +2217,7 @@ Si entendiste, pedime la rutina.`;
   /** Indicador chico arriba a la derecha con el estado de la sincronización. */
   function updateSyncBadge() {
     const el = document.getElementById('sync');
-    const st = window.Cloud && Cloud.user ? Cloud.status : 'off';
+    const st = window.Cloud && Cloud.user ? Cloud.status : window.Cloud && Cloud.slow ? 'offline' : 'off';
     el.hidden = st === 'off';
     el.className = st;
     el.textContent = STATUS_TXT[st] || '';
@@ -3192,7 +3200,7 @@ Si entendiste, pedime la rutina.`;
       // (incluido el aviso de cuenta no habilitada, que aparece en la pantalla de inicio).
       const deniedChanged = Cloud.deniedEmail !== shownDenied;
       shownDenied = Cloud.deniedEmail;
-      if (deniedChanged || gated() !== document.body.classList.contains('gate') || ui.tab === 'data') {
+      if (deniedChanged || (Cloud.slow && !painted) || gated() !== document.body.classList.contains('gate') || ui.tab === 'data') {
         if (typing()) renderPending = true; else render();
       } else updateSyncBadge();
     };
