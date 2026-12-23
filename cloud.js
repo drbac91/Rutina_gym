@@ -123,6 +123,15 @@
   const loadPushed = () => { try { return JSON.parse(store.get(PUSHED_KEY)) || {}; } catch (e) { return {}; } };
   const savePushed = () => { if (S.isActive()) store.set(PUSHED_KEY, JSON.stringify(pushed)); };   // la pestaña en pausa no escribe
 
+  // Un borrado se anota en el momento: sin señal todavía no hay conciliación y, al reabrir, la nube lo devolvía.
+  S.onDelete = (id) => {
+    const k = 's:' + id, p = uid ? pushed : loadPushed();
+    if (!p[k]) return;
+    p[k] = 'del';
+    delete inflight[k];
+    if (S.isActive()) store.set(PUSHED_KEY, JSON.stringify(p));
+  };
+
   const base = () => db.collection('users').doc(uid);
   const routineRef = () => base().collection('routine').doc('main');
   const sessionRef = (id) => base().collection('sessions').doc(id);

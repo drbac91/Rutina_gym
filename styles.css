@@ -187,8 +187,6 @@ button.small { min-height: 44px; padding: 0 12px; }
 button.icon { min-width: 46px; padding: 0; }
 button:disabled { opacity: .35; pointer-events: none; }
 .block { width: 100%; }
-button:has(.btn-sub) { padding-top: 10px; padding-bottom: 10px; }
-.btn-sub { display: block; font-size: .8125rem; font-weight: 400; margin-top: 2px; }
 
 input, select, textarea {
   width: 100%;
@@ -672,9 +670,6 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .6; }
 .comment textarea { min-height: 56px; font-size: 1rem; background: none; box-shadow: inset 0 0 0 1px var(--sep); }
 
 /* ---------- ciclos y gráficos generales (SVG propio) ---------- */
-.stats.two { grid-template-columns: 1fr 1fr; margin-top: 12px; }
-.stats.two .stat:nth-child(n) { padding: 0 10px; box-shadow: inset .5px 0 0 var(--sep); }
-.stats.two .stat:nth-child(2n+1) { padding-left: 0; box-shadow: none; }
 .svgchart { width: 100%; margin-top: 12px; overflow: hidden; }
 .svgchart svg { display: block; max-width: 100%; }
 .svgchart .ax { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }

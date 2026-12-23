@@ -458,9 +458,9 @@
     const old = list.slice(MAX_BACKUPS), limit = Date.now() - ANCHOR_DAYS * 864e5;
     const anchor = old.find((b) => (b.at || 0) <= limit) || old[old.length - 1];
     const keep = list.slice(0, MAX_BACKUPS).concat(anchor ? [anchor] : []);
-    // Si no entran todas, se guardan menos (se descartan las más nuevas de la lista, nunca la de resguardo primero).
+    // Si no entran todas se descartan las del medio: quedan las más nuevas y la más vieja (con lugar para una, la nueva).
     for (let n = keep.length; n > 0; n--) {
-      try { localStorage.setItem(BACKUP_KEY, JSON.stringify(keep.slice(0, n))); return; } catch (e) { /* probar con menos */ }
+      try { localStorage.setItem(BACKUP_KEY, JSON.stringify(n > 1 ? [...keep.slice(0, n - 1), keep[keep.length - 1]] : keep.slice(0, 1))); return; } catch (e) { /* probar con menos */ }
     }
   }
   const ANCHOR_DAYS = 7;
@@ -499,24 +499,14 @@
     sessions: Array.isArray(b.state.sessions) ? b.state.sessions.filter((s) => s && s.finished !== false).length : 0,
     days: b.state.routine && Array.isArray(b.state.routine.days) ? b.state.routine.days.length : 0,
   });
-  const listDaily = () => {
-    let cur = null;
-    try { cur = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
-    return readDaily().map((b) => summary(b, cur));
-  };
-  /** Vuelve a una copia diaria (lo de ahora queda como copia). */
-  function restoreDaily(at) {
-    const b = readDaily().find((x) => x.at === at);
-    let cur = null;
-    try { cur = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
-    if (!b || !summary(b, cur).mine) return false;
-    const next = normalize(b.state);
-    allowBulk();
-    backup('recuperar');
-    state = next;
-    commit();
-    return true;
+  const listDaily = () => readDaily().map((b) => summary(b, localOwner()));
+  /** Vuelve a la copia `at` de esa lista, si es de esta cuenta. */
+  function restoreFrom(list, at) {
+    const b = list.find((x) => x.at === at);
+    return !!b && summary(b, localOwner()).mine && restoreState(b.state);
   }
+  const restoreDaily = (at) => restoreFrom(readDaily(), at);
+  const restoreBackup = (at) => restoreFrom(readBackups(), at);
 
   /** Sesiones que en alguna copia local (automática o diaria, de esta cuenta) estaban marcadas como complemento
    *  y ahora no: la subida de un dispositivo con una versión anterior a los complementos (gym-v63) les sacó la
@@ -632,7 +622,7 @@
     return { before: before.length, after: after.length };
   }
 
-  /** Vuelve a un estado completo (copia de la nube). Lo de ahora queda como copia. */
+  /** Vuelve a un estado completo (una copia local o de la nube). Lo de ahora queda como copia. */
   function restoreState(raw) {
     let next;
     try { next = normalize(raw); } catch (e) { return false; }
@@ -645,28 +635,7 @@
 
   /** Resumen de las copias para mostrarlas en Datos (sin el estado completo). mine = es de la cuenta
    *  actual (o de nadie): las de otra cuenta de este teléfono no se ofrecen, para no mezclar datos. */
-  const listBackups = () => {
-    let cur = null;
-    try { cur = localStorage.getItem(OWNER_KEY); } catch (e) { /* nada */ }
-    return readBackups().map((b) => ({
-      at: b.at, reason: b.reason, mine: !b.owner || b.owner === cur, sig: contentSig(b.state),
-      sessions: Array.isArray(b.state.sessions) ? b.state.sessions.filter((s) => s && s.finished !== false).length : 0,
-      days: b.state.routine && Array.isArray(b.state.routine.days) ? b.state.routine.days.length : 0,
-    }));
-  };
-
-  /** Vuelve a una copia automática. Lo que había queda, a su vez, como copia (se puede volver atrás). */
-  function restoreBackup(at) {
-    const i = readBackups().findIndex((x) => x.at === at);
-    const b = readBackups()[i];
-    if (!b || !listBackups()[i].mine) return false;     // nunca se cargan datos de otra cuenta
-    const next = normalize(b.state);
-    allowBulk();
-    backup('recuperar');
-    state = next;
-    commit();                                  // si hay sesión iniciada, se sube a la nube
-    return true;
-  }
+  const listBackups = () => readBackups().map((b) => summary(b, localOwner()));
 
   /** Músculos de la rutina: los ejercicios de `dstDays` sin músculos los toman de `srcDays` (mismo id o,
    *  si no, mismo nombre). Así una versión de la rutina sin músculos no borra los que había. Devuelve cuántos. */
@@ -1107,7 +1076,7 @@
 
   function deleteSession(id) {
     state.sessions = state.sessions.filter((s) => s.id !== id);
-    commit();
+    if (commit() && Store.onDelete) Store.onDelete(id);
   }
   /** Deshacer un borrado: vuelve a poner la sesión en el historial. */
   function reinsertSession(s) {
@@ -1190,11 +1159,15 @@
   const isDay = (s, day) => s.dayId === day.id || (!!s.dayName && normName(s.dayName) === normName(day.name));
 
   /** Complementos que completan la sesión `s`: los `extra` de su día hasta la siguiente sesión real de ese día. */
-  function extrasOf(s) {
+  function extrasOf(s, sorted) {
     const day = { id: s.dayId, name: s.dayName }, out = [];
-    if (s.extra) return out;
-    const all = sortedSessions().filter((o) => o.finished && isDay(o, day));
-    for (let i = all.findIndex((o) => o.id === s.id) + 1; i > 0 && i < all.length && all[i].extra; i++) out.push(all[i]);
+    if (s.extra || !s.finished || !state.sessions.some((o) => o.extra)) return out;
+    const all = sorted || sortedSessions();
+    for (let i = all.findIndex((o) => o.id === s.id) + 1; i > 0 && i < all.length; i++) {
+      if (!all[i].finished || !isDay(all[i], day)) continue;
+      if (!all[i].extra) break;
+      out.push(all[i]);
+    }
     return out;
   }
 
@@ -1259,9 +1232,10 @@
     };
     const keyOf = (s, days) => { const d = days.find((x) => isDay(s, x)); return d ? d.id : 'x:' + (normName(s.dayName) || s.dayId); };
     let acc = new Set(), tramo = [], R;
+    const sorted = sortedSessions();
     const close = (changed) => {
       const days = daysOf(R);
-      const volume = round2(tramo.flatMap((x) => [x, ...extrasOf(x)]).reduce((a, x) => a + sessionVolume(x), 0));
+      const volume = round2(tramo.flatMap((x) => [x, ...extrasOf(x, sorted)]).reduce((a, x) => a + sessionVolume(x), 0));
       // De otra rutina, o ninguna sesión es de un día de la rutina (rutina vieja, sin datos): no se le "piden" días.
       const old = R !== r || !days.some((d) => acc.has(d.id));
       const unknown = !R || !days.some((d) => acc.has(d.id));
@@ -1270,7 +1244,7 @@
                   volume, avg: round2(volume / tramo.length), complete: !changed && !missing.length, missing, old, changed, unknown, ids: tramo.map((x) => x.id) });
       acc = new Set(); tramo = [];
     };
-    sortedSessions().forEach((s) => {
+    sorted.forEach((s) => {
       if (!s.finished || s.extra) return;                  // un complemento no ocupa el lugar de un día
       const Rs = routineOf(s);
       if (tramo.length && Rs !== R) close(true);           // cambio de rutina: el ciclo se corta, no es incompleto
@@ -1757,16 +1731,6 @@
     return prev ? prev.kg : (all[0] ? all[0].kg : null);
   }
 
-  /** Guarda el peso corporal de una sesión (vacío = se borra). Mantiene el orden de campos
-   *  de la versión normalizada para no alterar la huella de sincronización. */
-  function setSessionBodyweight(s, kg) {
-    delete s.bodyweight;
-    const fin = s.finishedAt; delete s.finishedAt;
-    if (kg != null && kg > 0) s.bodyweight = kg;
-    if (fin) s.finishedAt = fin;
-    commit();
-  }
-
   /** Ejercicios que la sesión `s` puede completar como complemento: los "sin hacer" (`skipped`) de la última
    *  sesión del mismo día, solo si esa sesión es del ciclo en curso o del ciclo anterior (cualquier día)
    *  y `s` es la 1ª o 2ª del ciclo nuevo. Los que ya completó otro complemento no vuelven a salir.
@@ -2170,7 +2134,7 @@
     exKey, joinExercises, splitExercise, aliasesOf, normAliases,
     BARS, BRICK_KG, MUSCLES, LEGACY_MUSCLES, BACK_MUSCLES, E1RM_MAX_REPS, SECONDARY_MUSCLE_FACTOR, EFFECTIVE_RIR_MAX,
     e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, muscleFinder, dayMuscles, DAY_THIRD_MIN, DAY_FULL_MIN, sessionMinutes,
-    mergeRemoteExtras, bodyweightSeries, bodyweightAt, setBodyweight, deleteBodyweight, normBodyweights, setSessionBodyweight, setSessionExtra, setSessionDeload, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
+    mergeRemoteExtras, bodyweightSeries, bodyweightAt, setBodyweight, deleteBodyweight, normBodyweights, setSessionExtra, setSessionDeload, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
     isDropExercise, blankDrop, setVolume, groupRuns, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
     bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, bigJump, restSuggest, deloadDue, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
@@ -2185,6 +2149,7 @@
     onSaveError: null,
     onInactive: null,      // otra pestaña o ventana tomó el control (lo asigna app.js)
     onCommit: null,        // lo asigna cloud.js
+    onDelete: null,        // ídem: anota el borrado aunque no haya conexión
   };
   global.Store = Store;
 })(window);
