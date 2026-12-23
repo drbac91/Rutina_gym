@@ -1731,6 +1731,47 @@
     return prev ? prev.kg : (all[0] ? all[0].kg : null);
   }
 
+  const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+
+  /** Avance del peso corporal hasta hoy: { pts, first, last, total, month } o null sin registros.
+   *  `month` compara con la pesada más cercana a 4 semanas antes de la última (de 3 a 6 semanas); null si no hay
+   *  o si la última pesada ya tiene más de 2 semanas. */
+  function bodyweightTrend() {
+    const today = todayStr(), pts = bodyweightSeries().filter((x) => x.date <= today);
+    if (!pts.length) return null;
+    const first = pts[0], last = pts[pts.length - 1];
+    const off = (x) => Math.abs(daysBetween(x.date, last.date) - 28);
+    const ref = daysBetween(last.date, today) > 14 ? null : pts.filter((x) => {
+      const n = daysBetween(x.date, last.date);
+      return n >= 21 && n <= 42;
+    }).sort((a, b) => off(a) - off(b))[0];
+    return { pts, first, last, total: round2(last.kg - first.kg), month: ref ? round2(last.kg - ref.kg) : null };
+  }
+
+  /** Peso y fuerza en el mismo período: entre la última pesada y la primera de las 12 semanas previas.
+   *  Fuerza = mediana del cambio de 1RM estimado por ejercicio (mejor de sus 2 primeras sesiones contra
+   *  mejor de las 2 últimas). null si faltan datos: 3 semanas entre pesadas y 3 ejercicios con 4 sesiones.
+   *  Los asistidos no cuentan: ahí más kilos es más ayuda. */
+  function weightVsStrength() {
+    const t = bodyweightTrend();
+    if (!t) return null;
+    const to = t.last.date, from = t.pts.find((x) => daysBetween(x.date, to) <= 84);
+    if (daysBetween(from.date, to) < 21) return null;
+    const changes = [];
+    exerciseNames().forEach(({ key, name }) => {
+      if (/asistid/i.test(name)) return;
+      const pts = e1rmSeries(key).filter((p) => p.date >= from.date && p.date <= to);
+      if (pts.length < 4 || daysBetween(pts[0].date, pts[pts.length - 1].date) < 21) return;
+      const best = (list) => Math.max(...list.map((p) => p.e1rm));
+      changes.push((best(pts.slice(-2)) / best(pts.slice(0, 2)) - 1) * 100);
+    });
+    if (changes.length < 3) return null;
+    changes.sort((a, b) => a - b);
+    const m = changes.length >> 1;
+    return { from: from.date, to, kg: round2(t.last.kg - from.kg), kgPct: (t.last.kg / from.kg - 1) * 100,
+      strengthPct: changes.length % 2 ? changes[m] : (changes[m - 1] + changes[m]) / 2, exercises: changes.length };
+  }
+
   /** Ejercicios que la sesión `s` puede completar como complemento: los "sin hacer" (`skipped`) de la última
    *  sesión del mismo día, solo si esa sesión es del ciclo en curso o del ciclo anterior (cualquier día)
    *  y `s` es la 1ª o 2ª del ciclo nuevo. Los que ya completó otro complemento no vuelven a salir.
@@ -2134,7 +2175,7 @@
     exKey, joinExercises, splitExercise, aliasesOf, normAliases,
     BARS, BRICK_KG, MUSCLES, LEGACY_MUSCLES, BACK_MUSCLES, E1RM_MAX_REPS, SECONDARY_MUSCLE_FACTOR, EFFECTIVE_RIR_MAX,
     e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, muscleFinder, dayMuscles, DAY_THIRD_MIN, DAY_FULL_MIN, sessionMinutes,
-    mergeRemoteExtras, bodyweightSeries, bodyweightAt, setBodyweight, deleteBodyweight, normBodyweights, setSessionExtra, setSessionDeload, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
+    mergeRemoteExtras, bodyweightSeries, bodyweightAt, bodyweightTrend, weightVsStrength, setBodyweight, deleteBodyweight, normBodyweights, setSessionExtra, setSessionDeload, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
     isDropExercise, blankDrop, setVolume, groupRuns, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
     bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, bigJump, restSuggest, deloadDue, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,

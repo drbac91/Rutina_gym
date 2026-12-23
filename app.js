@@ -39,6 +39,7 @@
   /** "2026-10-05" -> Date local (evita el corrimiento por zona horaria). */
   const toDate = (str) => { const [y, m, d] = str.split('-').map(Number); return new Date(y, m - 1, d); };
   const fmtDate = (str) => toDate(str).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' });
+  const fmtDateYear = (str) => toDate(str).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric' });
   const fmtShort = (str) => toDate(str).toLocaleDateString('es-AR', { day: 'numeric', month: 'short' });
 
   const isRevisar = (txt) => /\bREVISAR\b/.test(txt || '');
@@ -1292,7 +1293,7 @@
         <div class="stats">
           <div class="stat"><b>${last ? fmt(last.e1rm) + ' ' + unit() : '–'}</b><span>Último</span></div>
           <div class="stat"><b>${rec.e1rm ? fmt(rec.e1rm.e1rm) + ' ' + unit() : '–'}</b><span>Récord</span></div>
-          <div class="stat"><b>${rel}</b><span>Fuerza relativa (1RM ÷ tu peso)${bw ? '' : ' · cargá tu peso abajo'}</span></div>
+          <div class="stat"><b>${rel}</b><span>Fuerza relativa (1RM ÷ tu peso)${bw ? '' : ' · cargá tu peso en Cuerpo'}</span></div>
         </div>
         ${pts.length >= 2 ? '<div class="svgchart" data-chart="e1rm"></div>'
           : `<p class="muted chart-empty">${pts.length ? 'Con 1 sesión todavía no hay evolución para mostrar.' : `Sin series de hasta ${S.E1RM_MAX_REPS} reps para estimar el 1RM.`}</p>`}
@@ -1357,52 +1358,85 @@
       <p class="muted">Primero reps, después peso: con el mismo peso buscás llegar a la meta de reps (si la rutina dice un número, la meta es completarlo en todas las series; en drop sets, las dos partes). Subís cuando llegás con al menos 1 rep de reserva en la serie más dura (por ejemplo 12 a RIR 1, o 11 a RIR 0 si la meta es 10); sin RIR ni RPE, cuando pasás la meta o llegás dos veces seguidas. Si te sobran reps, el próximo objetivo apunta más alto. Estancado = ${S.PROG_STALL_SESSIONS} sesiones iguales sin reserva. También te avisa en la tarjeta del ejercicio cuando entrenás.</p></div>`;
   }
 
-  /** Peso corporal: se carga acá y cada valor rige como referencia hasta el siguiente. */
+  const signed = (n, dec = 1) => { const v = Number(n.toFixed(dec)); return (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v)); };
+
+  /** Avance del peso corporal: cuánto pesa, cuánto cambió y el gráfico. Debajo se carga una pesada nueva. */
   function bodyweightCard() {
-    const pts = S.bodyweightSeries();
-    const cur = S.bodyweightAt(S.todayStr());
-    const curDate = pts.filter((x) => x.date <= S.todayStr()).pop();
-    const recent = pts.slice(-5).reverse().map((x) => `
+    const t = S.bodyweightTrend();
+    const recent = S.bodyweightSeries().slice(-5).reverse().map((x) => `
         <div class="bwrow"><span>${esc(fmtDate(x.date))}</span><b>${fmt(x.kg)} ${unit()}</b>
           <button class="x" data-act="bw-del" data-date="${esc(x.date)}" aria-label="Borrar el registro del ${esc(fmtShort(x.date))}">${ICON.close}</button></div>`).join('');
-    return `
+    const many = t && t.pts.length >= 2;
+    const head = !t ? '' : `
+      <div class="bento">
+        <div class="tile wide"><b class="tile-num">${fmt(t.last.kg)} ${unit()}</b><span>Tu peso · ${esc(agoText(t.last.date))}</span></div>
+        ${many ? `<div class="tile ${t.month == null ? 'wide' : ''}"><b>${signed(t.total)} ${unit()}</b><span>Desde el ${esc(fmtDateYear(t.first.date))}</span></div>
+        ${t.month == null ? '' : `<div class="tile"><b>${signed(t.month)} ${unit()}</b><span>En las últimas 4 semanas</span></div>`}` : ''}
+      </div>
+      <div class="card"><h2>Tu avance</h2>
+        ${many ? '<div class="svgchart" data-chart="bw"></div>' : '<p class="muted">Ya tenés el punto de partida. Con la próxima pesada vas a ver acá cómo venís.</p>'}
+      </div>
+      ${strengthCard()}`;
+    return `${head}
       <div class="card">
-        <h2>Peso corporal</h2>
-        <p class="muted">${cur != null ? `Referencia actual: <b>${fmt(cur)} ${unit()}</b>${curDate ? ' (desde el ' + esc(fmtShort(curDate.date)) + ')' : ''}. Se usa hasta que cargues uno nuevo.` : 'Cargalo cuando te peses: se usa como referencia hasta que cargues uno nuevo.'}</p>
+        <h2>Anotar peso</h2>
+        <p class="muted">Pesate una vez por semana, a la mañana y en ayunas: así las pesadas se pueden comparar.</p>
         <div class="bwform">
           <div><label for="bw-kg">Peso (${unit()})</label><input id="bw-kg" inputmode="decimal" placeholder="ej.: 78,5"></div>
           <div><label for="bw-date">Fecha</label><input id="bw-date" type="date" value="${esc(S.todayStr())}"></div>
         </div>
         <button class="primary block" style="margin-top:10px" data-act="bw-save">Guardar peso</button>
-        ${pts.length >= 2 ? '<div class="svgchart" data-chart="bw"></div>' : ''}
         ${recent ? `<div class="bwlist">${recent}</div>` : ''}
       </div>`;
   }
 
+  /** Peso y fuerza en una frase. Menos de 1% de peso o 2,5% de fuerza se toma como "igual" (variación normal). */
+  function strengthCard() {
+    const r = S.weightVsStrength();
+    if (!r) return `<div class="card"><h2>Peso y fuerza</h2>
+        <p class="muted">Acá vas a ver si tu fuerza acompaña los cambios de peso. Hacen falta dos pesadas con 3 semanas de diferencia y, entre ellas, 3 ejercicios con 4 sesiones cada uno (series de hasta ${S.E1RM_MAX_REPS} reps).</p></div>`;
+    const kg = `${fmt(Math.abs(Number(r.kg.toFixed(1))))} ${unit()}`;
+    const w = Math.abs(r.kgPct) < 1 ? 'Tu peso casi no cambió' : `${r.kg < 0 ? 'Bajaste' : 'Subiste'} ${kg}`;
+    const f = Math.abs(r.strengthPct) < 2.5 ? 'tu fuerza se mantuvo' : r.strengthPct > 0 ? 'tu fuerza subió' : 'tu fuerza bajó';
+    return `<div class="card"><h2>Peso y fuerza${helpBtn('bwfuerza')}</h2>
+        ${helpBox('bwfuerza', 'La fuerza es el cambio típico de tu 1RM estimado: en cada ejercicio, tus dos primeras sesiones del período contra las dos últimas.')}
+        <p><b>${w} y ${f}.</b></p>
+        <div class="stats two">
+          <div class="stat"><b>${signed(r.kgPct)}%</b><span>Peso</span></div>
+          <div class="stat"><b>${signed(r.strengthPct)}%</b><span>Fuerza (${r.exercises} ejercicios)</span></div>
+        </div>
+        <p class="muted">Del ${esc(fmtShort(r.from))} al ${esc(fmtShort(r.to))}.</p></div>`;
+  }
+
   const bwRow = (date) => { const b = $view.querySelector(`[data-act="bw-del"][data-date="${date}"]`); return b && b.parentElement; };
 
-  /** Gráfico de línea en SVG propio (mismo estilo que los demás): 1RM estimado o peso corporal. */
-  function svgLine({ labels, values, name, titles, width }) {
+  /** Gráfico de línea en SVG propio (mismo estilo que los demás): 1RM estimado o peso corporal.
+   *  Con `dates`, los puntos se separan según los días que pasaron entre uno y otro. */
+  function svgLine({ labels, values, name, titles, width, dates }) {
     const W = Math.max(240, Math.floor(width)), H = 210;
     const padL = 40, padR = 12, padT = 30, padB = 30;
     const iw = W - padL - padR, ih = H - padT - padB, n = values.length;
     let lo = Math.min(...values), hi = Math.max(...values);
     if (hi === lo) { hi += 1; lo = Math.max(0, lo - 1); }
     const span = hi - lo; lo = Math.max(0, lo - span * 0.15); hi += span * 0.15;
-    const x = (i) => padL + (n === 1 ? iw / 2 : (iw * i) / (n - 1));
+    const ts = dates && dates.map((d) => +toDate(d));
+    const x = (i) => padL + (n === 1 ? iw / 2 : iw * (ts ? (ts[i] - ts[0]) / (ts[n - 1] - ts[0]) : i / (n - 1)));
     const y = (v) => padT + ih - ((v - lo) / (hi - lo)) * ih;
     let g = '';
     for (let k = 0; k <= 4; k += 2) {
       const yy = padT + (ih * k) / 4;
       g += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" style="stroke:var(--sep)" stroke-width="1"/>`;
-      g += `<text x="${padL - 6}" y="${yy + 3.5}" text-anchor="end" class="ax">${shortNum(hi - ((hi - lo) * k) / 4)}</text>`;
+      g += `<text x="${padL - 6}" y="${yy + 3.5}" text-anchor="end" class="ax">${hi - lo < 10 ? fmt(Number((hi - ((hi - lo) * k) / 4).toFixed(1))) : shortNum(hi - ((hi - lo) * k) / 4)}</text>`;
     }
     g += `<path d="${values.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ')}" class="ln"/>`;
     values.forEach((v, i) => { g += `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3" class="pt"><title>${esc(titles[i])}</title></circle>`; });
     const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(iw / 48))));
+    let lastX = 0;
     labels.forEach((l, i) => {
       const anchor = n > 1 && i === 0 ? 'start' : n > 1 && i === n - 1 ? 'end' : 'middle';
-      if (i % every === 0 || i === n - 1) g += `<text x="${x(i).toFixed(1)}" y="${H - 10}" text-anchor="${anchor}" class="ax">${esc(l)}</text>`;
+      const show = ts ? i === 0 || i === n - 1 || (x(i) - lastX >= 60 && x(n - 1) - x(i) >= 60) : i % every === 0 || i === n - 1;
+      if (show) lastX = x(i);
+      if (show) g += `<text x="${x(i).toFixed(1)}" y="${H - 10}" text-anchor="${anchor}" class="ax">${esc(l)}</text>`;
     });
     const lg = `<circle cx="${padL + 4}" cy="12" r="4" class="pt"/><text x="${padL + 12}" y="16" class="lg">${esc(name)}</text>`;
     return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name + ': ' + titles.join('. '))}">${lg}${g}</svg>`;
@@ -1568,8 +1602,8 @@
         return;
       }
       if (el.dataset.chart === 'bw') {
-        const pts = S.bodyweightSeries();
-        el.innerHTML = svgLine({ width, labels: pts.map((p) => fmtShort(p.date)), values: pts.map((p) => p.kg),
+        const { pts } = S.bodyweightTrend();
+        el.innerHTML = svgLine({ width, dates: pts.map((p) => p.date), labels: pts.map((p) => fmtShort(p.date)), values: pts.map((p) => p.kg),
           name: `Peso corporal (${unit()})`, titles: pts.map((p) => `${fmtShort(p.date)}: ${fmt(p.kg)} ${unit()}`) });
         return;
       }
