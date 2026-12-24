@@ -368,15 +368,18 @@
     const find = S.muscleFinder(), dayBody = (d, cls) => bodySvg(levelsOf(d.exercises.map(find)), cls);
     // El día sugerido es el protagonista; los demás quedan en una lista tranquila.
     const nextDay = days.find((d) => d.id === next);
+    // Si hoy ya se entrenó, no se dice «Hoy toca»: la buena noticia y qué sigue.
+    const today = S.state.sessions.filter((s) => s.finished && s.date === S.todayStr());
+    const skipped = today.reduce((n, s) => n + (s.skipped || []).length, 0);
     const hero = nextDay ? `
       <button class="hero block" data-act="start" data-day="${esc(nextDay.id)}">
-        <span class="eyebrow">Hoy toca</span>
-        <span class="hero-name">${esc(nextDay.name)}</span>
+        <span class="eyebrow">${today.length ? '✓ Ya entrenaste hoy' : 'Hoy toca'}</span>
+        <span class="hero-name">${today.length ? 'Sigue: ' : ''}${esc(nextDay.name)}</span>
         <span class="hero-low"><span class="hero-txt">
         ${dayMusclesText(nextDay) ? `<span class="hero-muscles">${esc(dayMusclesText(nextDay))}</span>` : ''}
-        <span class="hero-meta">${heroText(stats[nextDay.id].last, trained)}</span>
+        <span class="hero-meta">${skipped ? `${skipped === 1 ? 'Quedó 1 ejercicio' : `Quedaron ${skipped} ejercicios`} sin hacer.` : heroText(stats[nextDay.id].last, trained)}</span>
         <span class="hero-meta">${pl(nextDay.exercises.length, 'ejercicio', 'ejercicios')}</span>
-        <span class="hero-go">Empezar ${ICON.arrow}</span>
+        <span class="hero-go">${today.length ? 'Empezar igual' : 'Empezar'} ${ICON.arrow}</span>
         </span>${dayBody(nextDay, 'ink')}</span>
       </button>` : '';
     const others = days.filter((d) => d !== nextDay).map((d) => `
@@ -745,6 +748,7 @@
       <div class="sess-bar" id="sess-bar">${sessBarHtml(s)}</div>
       ${helpBox('session', 'Marcá con ✓ cada serie que terminás; tocá el nombre de otro ejercicio para abrirlo. Al final te pregunto qué hacer con las que queden sin ✓.' + (S.opt('rir') ? ' <b>RIR</b> (opcional) = cuántas repeticiones más podrías haber hecho.' : ''))}
       ${exCards || '<p class="empty">Esta sesión no tiene ejercicios.</p>'}
+      <p class="note all-done" hidden>✓ Hiciste todas las series. Falta guardar.</p>
       <div class="stack">
         <button class="primary block" data-act="finish">${editing || s.finished ? 'Guardar cambios' : 'Finalizar sesión'}</button>
         ${editing
@@ -885,6 +889,31 @@
     </div>`;
   }
 
+  /** Cartel de «todo hecho» y aviso de serie olvidada. Sin redibujar, así no se pierde el teclado. */
+  function paintSession() {
+    const s = ui.tab === 'train' && !ui.editId && currentSession();
+    const done = $view.querySelector('.all-done');
+    if (!s || s.finished) return;
+    const c = sessCount(s);
+    if (done) done.hidden = !(c.total && c.done === c.total);
+    const cards = $view.querySelectorAll('.ex');
+    const using = ui.card != null && $view.querySelector(`.ex[data-ex="${ui.card}"]`);   // lo de más arriba no la corre
+    const top = using && using.getBoundingClientRect().top;
+    S.routeState(s.exercises, ui.card == null ? -1 : +ui.card).forEach((p, k) => {
+      const card = cards[k];
+      if (!card) return;
+      const sets = p.idxs.map((i) => s.exercises[i].sets[p.pending]).filter(Boolean);
+      const show = p.late && sets.every(setValid);
+      let box = card.querySelector('.late');
+      if (!show) { if (box) box.remove(); return; }
+      if (!box) { box = document.createElement('div'); box.className = 'late note revisar'; card.querySelector('.ex-head').after(box); }
+      const vals = sets.map((st) => (st.weight != null ? `${fmt(st.weight)} ${unit()} × ${st.reps}` : `${st.reps} reps`)
+        + (st.drop && st.drop.reps ? ` + ${st.drop.weight != null ? `${fmt(st.drop.weight)} ${unit()} × ` : ''}${st.drop.reps}` : '')).join(' y ');
+      box.innerHTML = `Serie ${p.pending + 1} sin ✓ · ¿${esc(vals)}? <button data-act="late-set" data-j="${p.pending}">Sí, la hice</button>`;
+    });
+    if (using) $view.scrollTop += using.getBoundingClientRect().top - top;
+  }
+
   /** Actualiza solo las clases de una tarjeta (ejercicio o superserie), sin redibujar
    *  (así no se pierde el foco ni el teclado). */
   function refreshCard(card, exs) {
@@ -909,8 +938,11 @@
     if (bar && sessShown) {
       const c = sessCount(sessShown);
       bar.querySelector('b').textContent = c.done;
-      bar.querySelector('i').style.width = c.pct + '%';
+      const track = bar.querySelector('i');   // al desmarcar no se anima
+      track.style.transition = c.pct < parseFloat(track.style.width) ? 'none' : '';
+      track.style.width = c.pct + '%';
     }
+    paintSession();
   }
 
   /** Avisos antes de marcar series con valores que suelen ser un error: pesos o reps enormes, o un
@@ -2211,6 +2243,7 @@ Si entendiste, pedime la rutina.`;
     });
     const y = $view.scrollTop, at = ui.tab === 'train' && anchor();
     $view.innerHTML = updateBar() + views[ui.tab]();
+    paintSession();   // antes de acomodar el scroll: agrega alto
     // Lo que se pliega o se abre más arriba no corre lo que estás mirando.
     const same = at && $view.querySelector(`.ex[data-ex="${at.i}"]`);
     if (same) $view.scrollTop = same.offsetTop - at.top;
@@ -2426,6 +2459,7 @@ Si entendiste, pedime la rutina.`;
   });
 
   let lastComplete = { card: null, t: 0 };   // último toque en "✓ Completar" (para ignorar el doble toque)
+  let lastLate = 0;
   $view.addEventListener('click', async (e) => {
     const sum = e.target.closest('summary');          // al abrir algo plegado, el contenido aparece con suavidad
     if (sum && !sum.parentElement.open) sum.parentElement.classList.add('opened');
@@ -2505,6 +2539,19 @@ Si entendiste, pedime la rutina.`;
         });
         S.commit(); render();
         break;
+      case 'late-set': {
+        // Mismo camino que tocar el ✓. El corte de 800 ms evita que un doble toque marque también la siguiente.
+        if (Date.now() - lastLate < 800) break;
+        lastLate = Date.now();
+        const { s, exs, card } = c, j = +btn.dataset.j;
+        card.querySelector(`.setw[data-set="${j}"] .chk`).click();
+        const sts = exs.map((e) => e.sets[j]).filter(Boolean);
+        if (sts.every((x) => x.done)) toast(`Serie ${j + 1} anotada`, { label: 'Deshacer', fn: () => {
+          if (currentSession() !== s) { toast('Ya no se puede deshacer'); return; }
+          sts.forEach((x) => { x.done = false; }); exs.forEach(syncEx); S.commit(); render();
+        } });
+        break;
+      }
       case 'toggle-set': {
         // Una serie (o la serie completa de una superserie): todos los ejercicios del grupo a la vez.
         const sts = c.exs.map((e) => e.sets[c.j]).filter(Boolean);
