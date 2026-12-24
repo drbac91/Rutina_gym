@@ -897,6 +897,8 @@
     const c = sessCount(s);
     if (done) done.hidden = !(c.total && c.done === c.total);
     const cards = $view.querySelectorAll('.ex');
+    const using = ui.card != null && $view.querySelector(`.ex[data-ex="${ui.card}"]`);   // lo de más arriba no la corre
+    const top = using && using.getBoundingClientRect().top;
     S.routeState(s.exercises, ui.card == null ? -1 : +ui.card).forEach((p, k) => {
       const card = cards[k];
       if (!card) return;
@@ -905,9 +907,11 @@
       let box = card.querySelector('.late');
       if (!show) { if (box) box.remove(); return; }
       if (!box) { box = document.createElement('div'); box.className = 'late note revisar'; card.querySelector('.ex-head').after(box); }
-      const vals = sets.map((st) => `${st.weight != null ? `${fmt(st.weight)} ${unit()} × ` : ''}${st.reps}${st.drop && st.drop.reps ? ` + ${fmt(st.drop.weight) || '–'}×${st.drop.reps}` : ''}`).join(' y ');
+      const vals = sets.map((st) => (st.weight != null ? `${fmt(st.weight)} ${unit()} × ${st.reps}` : `${st.reps} reps`)
+        + (st.drop && st.drop.reps ? ` + ${st.drop.weight != null ? `${fmt(st.drop.weight)} ${unit()} × ` : ''}${st.drop.reps}` : '')).join(' y ');
       box.innerHTML = `Serie ${p.pending + 1} sin ✓ · ¿${esc(vals)}? <button data-act="late-set" data-j="${p.pending}">Sí, la hice</button>`;
     });
+    if (using) $view.scrollTop += using.getBoundingClientRect().top - top;
   }
 
   /** Actualiza solo las clases de una tarjeta (ejercicio o superserie), sin redibujar
@@ -2239,6 +2243,7 @@ Si entendiste, pedime la rutina.`;
     });
     const y = $view.scrollTop, at = ui.tab === 'train' && anchor();
     $view.innerHTML = updateBar() + views[ui.tab]();
+    paintSession();   // antes de acomodar el scroll: agrega alto
     // Lo que se pliega o se abre más arriba no corre lo que estás mirando.
     const same = at && $view.querySelector(`.ex[data-ex="${at.i}"]`);
     if (same) $view.scrollTop = same.offsetTop - at.top;
@@ -2246,7 +2251,6 @@ Si entendiste, pedime la rutina.`;
       drawChart(); drawSvgCharts();
       $view.scrollTop = y;   // Safari sube la página mientras los gráficos están vacíos
     }
-    paintSession();
     restSync();
     if (opening) { opening = false; toPending(); }
   }
