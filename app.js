@@ -889,6 +889,22 @@
     </div>`;
   }
 
+  /** Parada del recorrido: clase y estado con signo y texto. Con menos de 3 o más de 7 no hay línea. */
+  function paintStop(card, p, on) {
+    const was = card.dataset.st, st = on ? p.state : '';
+    let tag = card.querySelector('.rt-tag');
+    if (!on) { card.classList.remove('rt'); if (tag) tag.remove(); return; }
+    card.dataset.st = st;
+    card.classList.add('rt');
+    if (st === 'hecho' && was && was !== 'hecho') card.classList.add('rt-recien');   // se llena solo al marcar
+    else if (st !== 'hecho') card.classList.remove('rt-recien');
+    const of = `${p.done} de ${p.total}`;
+    const text = { hecho: '✓ Hecho', ahora: '▶ Ahora' + (p.done ? ' · ' + of : ''), parcial: '◐ ' + of,
+      atras: '↷ Quedó atrás' + (p.done ? ' · ' + of : ''), falta: '○ Falta' }[st];
+    if (!tag) { tag = document.createElement('small'); tag.className = 'rt-tag'; card.querySelector('.ex-head h3').append(tag); }
+    if (tag.textContent !== text) tag.textContent = text;
+  }
+
   /** Cartel de «todo hecho» y aviso de serie olvidada. Sin redibujar, así no se pierde el teclado. */
   function paintSession() {
     const s = ui.tab === 'train' && !ui.editId && currentSession();
@@ -897,11 +913,13 @@
     const c = sessCount(s);
     if (done) done.hidden = !(c.total && c.done === c.total);
     const cards = $view.querySelectorAll('.ex');
-    const using = ui.card != null && $view.querySelector(`.ex[data-ex="${ui.card}"]`);   // lo de más arriba no la corre
+    const using = ui.card != null && $view.querySelector(`.ex[data-ex="${ui.card}"]`);
     const top = using && using.getBoundingClientRect().top;
-    S.routeState(s.exercises, ui.card == null ? -1 : +ui.card).forEach((p, k) => {
+    const stops = S.routeState(s.exercises, ui.card == null ? -1 : +ui.card);
+    stops.forEach((p, k) => {
       const card = cards[k];
       if (!card) return;
+      paintStop(card, p, stops.length >= 3 && stops.length <= 7);
       const sets = p.idxs.map((i) => s.exercises[i].sets[p.pending]).filter(Boolean);
       const show = p.late && sets.every(setValid);
       let box = card.querySelector('.late');
