@@ -1123,7 +1123,7 @@
     const n = prs.reduce((a, p) => a + p.kinds.length, 0);
     const done = exs.reduce((a, ex) => a + ex.sets.filter((st) => st.done).length, 0), vol = volumeOf(s), min = S.sessionMinutes(s);
     const g = S.dayMuscles({ exercises: exs.map((ex) => ({ name: ex.name, sets: ex.sets.filter((st) => st.done).length, muscles: find(ex) })) });
-    const worked = !g ? 'Una sesión más en la cuenta.' : g.full ? 'Hoy trabajaste todo el cuerpo.' : `Hoy trabajaste ${joinY(g.groups)}.`;
+    const worked = !g ? 'Una sesión más en la cuenta.' : `${s.date === S.todayStr() ? 'Hoy trabajaste' : 'Trabajaste'} ${g.full ? 'todo el cuerpo' : joinY(g.groups)}.`;
     const like = likeWhat(vol);
     return choose(n ? pl(n, 'marca nueva', 'marcas nuevas') : 'Buen entrenamiento', `<p>${worked}${n ? ' Y superaste tus límites.' : ''}</p>
       ${rows ? `<ul>${rows}</ul>` : ''}
