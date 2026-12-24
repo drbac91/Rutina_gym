@@ -452,6 +452,7 @@
       take = !Cloud.confirm('La rutina cambió en este dispositivo y también en otro.\n\nAceptar = dejar la de este dispositivo\nCancelar = usar la del otro (la de acá queda guardada como copia)');
       if (take) S.backup('nube');
     } else if (take && local.routine === pushed.sentRoutine) keepCopy();   // la que mandé yo la pisa otro equipo que estaba sin señal
+    if (take) delete pushed.sentRoutine;   // aceptada la del otro: si vuelve a la mía, es un cambio suyo y no el eco de mi envío
     const next = {};
     ['exerciseComments', 'bodyweights', 'exerciseAliases'].forEach((f) => { next[f] = merge3(base[f], local[f], remote[f]); });
     const changed = take || Object.keys(next).some((f) => !same(next[f], local[f]));
