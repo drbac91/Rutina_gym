@@ -370,7 +370,7 @@
     const nextDay = days.find((d) => d.id === next);
     // Si hoy ya se entrenó, no se dice «Hoy toca»: la buena noticia y qué sigue.
     const today = S.state.sessions.filter((s) => s.finished && s.date === S.todayStr());
-    const skipped = today.reduce((n, s) => n + (s.skipped || []).length, 0);
+    const skipped = today.reduce((n, s) => n + S.stillSkipped(s).length, 0);
     const hero = nextDay ? `
       <button class="hero block" data-act="start" data-day="${esc(nextDay.id)}">
         <span class="eyebrow">${today.length ? '✓ Ya entrenaste hoy' : 'Hoy toca'}</span>
@@ -2562,11 +2562,12 @@ Si entendiste, pedime la rutina.`;
         if (Date.now() - lastLate < 800) break;
         lastLate = Date.now();
         const { s, exs, card } = c, j = +btn.dataset.j;
-        card.querySelector(`.setw[data-set="${j}"] .chk`).click();
         const sts = exs.map((e) => e.sets[j]).filter(Boolean);
+        const before = sts.map((x) => x.done);   // en una superserie puede haber un ✓ de antes
+        card.querySelector(`.setw[data-set="${j}"] .chk`).click();
         if (sts.every((x) => x.done)) toast(`Serie ${j + 1} anotada`, { label: 'Deshacer', fn: () => {
           if (currentSession() !== s) { toast('Ya no se puede deshacer'); return; }
-          sts.forEach((x) => { x.done = false; }); exs.forEach(syncEx); S.commit(); render();
+          sts.forEach((x, k) => { x.done = before[k]; }); exs.forEach(syncEx); S.commit(); render();
         } });
         break;
       }
