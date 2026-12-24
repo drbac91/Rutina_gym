@@ -330,6 +330,24 @@ body.kb #tabs { display: none; }
 .ex { scroll-margin-top: calc(72px + env(safe-area-inset-top)); }   /* debajo de .sess-bar */
 .ex-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .ex.done { box-shadow: inset 0 0 0 1px var(--accent-line); }
+/* Recorrido del día: línea y puntos a la izquierda (mismos trazos que Finanzas). Siempre con texto en la tarjeta. */
+.ex.rt { position: relative; margin-left: 24px; }
+.ex.rt.done h3::after { content: none; }
+.ex.rt.done { box-shadow: var(--shadow); }
+.ex.rt[data-st="ahora"] { box-shadow: inset 0 0 0 1.5px var(--accent), var(--pop); }
+.ex.rt::before { content: ""; position: absolute; left: -17px; top: 0; bottom: -13px; width: 3px; background: color-mix(in srgb, var(--accent) 30%, var(--bg)); }
+.ex.rt:not(.ex ~ .ex)::before { top: 24px; }
+.ex.rt:not(:has(~ .ex))::before { bottom: auto; height: 24px; }
+.ex.rt[data-st="hecho"]::before { background: var(--accent); }
+.ex.rt.rt-recien::before { animation: llena .45s linear; }
+@keyframes llena { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+.ex.rt::after { content: ""; position: absolute; left: -24px; top: 16px; width: 17px; height: 17px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--accent); background: var(--bg); }
+.ex.rt[data-st="hecho"]::after { background: var(--accent); }
+.ex.rt[data-st="ahora"]::after { border-width: 5px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, var(--bg)); }
+.ex.rt[data-st="parcial"]::after { background: linear-gradient(var(--bg) 50%, var(--accent) 50%); }
+.ex.rt[data-st="atras"]::after { border-style: dashed; }
+.rt-tag { display: block; font-size: .8125rem; font-weight: 600; color: var(--muted); }
+.ex[data-st="hecho"] .rt-tag, .ex[data-st="ahora"] .rt-tag { color: var(--accent); }
 .ex .late { position: relative; z-index: 1; margin: 8px 0 0; }   /* se ve aunque la tarjeta esté plegada */
 .ex.min > .late { display: block; }
 .late button { display: block; width: 100%; margin-top: 8px; min-height: 44px; }
