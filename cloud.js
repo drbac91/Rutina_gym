@@ -48,7 +48,7 @@
   let inflight = {};                       // lo enviado en esta ejecución y todavía sin respuesta (para no mandarlo dos veces)
   let remoteIds = new Set();               // sesiones que existen en la nube
   let remoteDocs = new Map();              // id → última versión vista en la nube (para el freno de subida masiva)
-  let remoteRoutine = null;
+  let remoteRoutine = null, routineExists = false;
   let serverSeen = { routine: false, sessions: false };
   let reconciled = false;                  // ya se hizo la primera conciliación con el servidor
   let pushTimer = null, hasPending = false, hadError = false;
@@ -94,7 +94,6 @@
      en la transición, para saber qué estaba realmente sincronizado. */
   const HASH_VERSION = '2';
   const HASHV_KEY = 'gymapp.hashv';
-  const CONFLICTS_KEY = 'gymapp.v1.conflicts';
   const oldSessionHash = (s) => { const { updatedAt, ...rest } = s; return hash(JSON.stringify(rest)); };
   const oldRoutineHash = () => {
     const doc = { routine: S.state.routine, weightUnit: S.state.weightUnit };
@@ -105,13 +104,36 @@
   /** Documentos cuya huella vieja no coincidía al pasar a la nueva: se resuelven al ver la nube. */
   let transitional = new Set();
 
-  /** Copia de seguridad local de lo que se reemplaza por la nube en la transición (últimas 20). */
-  function backupConflict(kind, data) {
-    let list = [];
-    try { list = JSON.parse(store.get(CONFLICTS_KEY)) || []; } catch (e) { list = []; }
-    list.push({ at: Date.now(), kind, data: JSON.parse(JSON.stringify(data)) });
-    store.set(CONFLICTS_KEY, JSON.stringify(list.slice(-20)));
-  }
+  /** Antes de reemplazar algo de acá por lo de la nube queda una copia que se ve en Opciones (una por tanda). */
+  let copied = false;
+  const keepCopy = () => { if (!copied) { copied = true; S.backup('nube'); } };
+
+  /* El documento de rutina junta cuatro cosas. `pushed.base` guarda cómo estaba cada una la última vez que este
+     dispositivo y la nube coincidieron: así se sabe quién cambió qué y anotar el peso no pisa una rutina nueva. */
+  const splitDoc = (d) => ({
+    routine: hash(canon({ r: S.canonRoutine(d.routine), u: d.weightUnit || 'kg' })),
+    exerciseComments: S.normComments(d.exerciseComments || {}),
+    bodyweights: Object.fromEntries(S.normBodyweights(d.bodyweights).map((x) => [x.date, x.kg])),
+    exerciseAliases: S.normAliases(d.exerciseAliases || {}),
+  });
+  const same = (a, b) => canon(a === undefined ? null : a) === canon(b === undefined ? null : b);
+  /** El documento de la nube, con lo local en los campos que una versión vieja no mandaba. */
+  const withLocal = (data) => {
+    const st = S.state, out = { ...data };
+    ['exerciseComments', 'bodyweights', 'exerciseAliases'].forEach((f) => { if (out[f] === undefined) out[f] = st[f]; });
+    return out;
+  };
+  const docHashOf = (d) => routineDocHash(d.routine, d.weightUnit, d.exerciseComments, d.bodyweights, d.exerciseAliases);
+  /** Por clave: lo que cambió acá manda; en lo demás vale lo de la nube (incluidos los borrados). */
+  const merge3 = (base, local, remote) => {
+    const out = {};
+    new Set([...Object.keys(local), ...Object.keys(remote)]).forEach((k) => {
+      const v = same(local[k], base[k]) ? remote[k] : local[k];
+      if (v !== undefined) out[k] = v;
+    });
+    return out;
+  };
+
   /** Firma de una rutina ignorando los ids (para detectar la rutina de fábrica). */
   const sig = (r) => JSON.stringify(r.days.map((d) => [d.name, d.exercises.map((e) => [e.name, e.sets, e.reps, e.targetWeight, e.notes])])).normalize('NFC');
 
@@ -320,6 +342,7 @@
     remoteIds = new Set();
     remoteDocs = new Map();
     remoteRoutine = null;
+    routineExists = false;
     inflight = {};
     hasPending = false;
     Cloud.user = null;
@@ -350,6 +373,8 @@
   /* ---------- datos que llegan de la nube ---------- */
 
   function onRoutineSnap(snap) {
+    copied = false;
+    routineExists = snap.exists;
     if (!snap.metadata.fromCache) serverSeen.routine = true;
     if (!snap.metadata.hasPendingWrites) {               // con cambios pendientes es el eco de lo que escribimos nosotros
       remoteRoutine = snap.exists ? snap.data() : null;
@@ -359,6 +384,7 @@
   }
 
   function onSessionsSnap(snap) {
+    copied = false;
     let changed = false;
     snap.docChanges().forEach((ch) => {
       if (ch.doc.metadata.hasPendingWrites) return;                      // eco de nuestros propios cambios
@@ -395,38 +421,67 @@
         // locales viejos): NO es una edición local; gana la más nueva, como en la transición.
         const unknown = pushed[k] === undefined || pushed[k] === '?';
         if (!transitional.has(k) && !unknown) {          // edición local real: gana lo local
-          if (S.fillEffort(local, data)) S.commit();     // ...sin perder RIR/RPE que solo tiene la nube
+          // Si la nube cambió después, no se pierde el RIR/RPE que solo tiene ella; si no cambió, lo que falta se borró acá.
+          if (remoteNewer && S.fillEffort(local, data)) S.commit();
           return false;
         }
         transitional.delete(k);
         if (!remoteNewer) {                              // la local es la más nueva: se sube
-          if (S.fillEffort(local, data)) S.commit();
+          if (pushed[k] !== '?' && S.fillEffort(local, data)) S.commit();   // '?' = la mandé yo: lo que falta se borró acá
           return false;
         }
-        backupConflict('session', local);                // gana la nube, copia local de respaldo
+        keepCopy();                                      // gana la nube, copia local de respaldo
       } else if (!remoteNewer) return false;
     } else if (pushed[k] === 'del') return false;        // borrada acá y sin confirmar: no vuelve
     const s = S.upsertSession(Object.assign({}, data, { id }));
     pushed[k] = sessionHash(s);
-    // Una versión sin RIR/RPE nunca borra los que había acá: se completan y se vuelve a subir la unión.
-    if (local && S.fillEffort(s, local)) S.commit();
+    // Una versión vieja (sin la marca `fx`) nunca borra el RIR/RPE que había acá: se completa y se vuelve a subir.
+    // Con la marca, lo que falta se borró a propósito en el otro dispositivo.
+    if (local && !data.fx && S.fillEffort(s, local)) S.commit();
     return true;
+  }
+
+  /** Junta lo de la nube con lo de acá, parte por parte. Solo pregunta si la rutina cambió en los dos lados.
+   *  Devuelve true si cambió algo acá. */
+  function mergeRoutine(data) {
+    const st = S.state, base = pushed.base, full = withLocal(data);
+    const local = splitDoc(st), remote = splitDoc(full);
+    const mine = local.routine !== base.routine;
+    let take = remote.routine !== local.routine && remote.routine !== base.routine && remote.routine !== pushed.sentRoutine;
+    if (take && mine) {
+      take = !Cloud.confirm('La rutina cambió en este dispositivo y también en otro.\n\nAceptar = dejar la de este dispositivo\nCancelar = usar la del otro (la de acá queda guardada como copia)');
+      if (take) S.backup('nube');
+    }
+    const next = {};
+    ['exerciseComments', 'bodyweights', 'exerciseAliases'].forEach((f) => { next[f] = merge3(base[f], local[f], remote[f]); });
+    const changed = take || Object.keys(next).some((f) => !same(next[f], local[f]));
+    if (changed) {
+      const before = JSON.parse(JSON.stringify(st.routine.days));
+      S.setRoutine(take ? data.routine : st.routine, take ? data.weightUnit : st.weightUnit, data.updatedAt, next.exerciseComments,
+        Object.entries(next.bodyweights).map(([date, kg]) => ({ date, kg })), next.exerciseAliases);
+      if (take && S.fillRoutineGaps(S.state.routine.days, before)) S.commit();   // no se pierden músculos de acá
+    }
+    if (!take && S.fillRoutineGaps(S.state.routine.days, data.routine.days)) S.commit();
+    pushed.base = remote;
+    pushed.routine = docHashOf(full);
+    savePushed();
+    if (routineHash() !== pushed.routine) schedulePush();
+    return changed;
   }
 
   /** Decide si la rutina de la nube reemplaza a la local. Devuelve true si la reemplazó. */
   function handleRoutine(data) {
     if (!data || !data.routine || !Array.isArray(data.routine.days)) return false;
+    if (pushed.base) return mergeRoutine(data);
+    // Primera vez con esta versión: todavía no hay `base`; valen las reglas de antes hasta que coincidan.
     const st = S.state;
     let dirty = pushed.routine !== routineHash();
     const remoteNewer = (Number(data.updatedAt) || 0) > (Number(st.routineUpdatedAt) || 0);
     let take = false;
 
     // Mismo contenido que la nube (los comentarios solo se comparan si la nube los trae): sincronizada.
-    if (dirty && routineDocHash(data.routine, data.weightUnit,
-      data.exerciseComments !== undefined ? data.exerciseComments : st.exerciseComments,
-      data.bodyweights !== undefined ? data.bodyweights : st.bodyweights,
-      data.exerciseAliases !== undefined ? data.exerciseAliases : st.exerciseAliases) === routineHash()) {
-      pushed.routine = routineHash(); transitional.delete('routine'); savePushed();
+    if (docHashOf(withLocal(data)) === routineHash()) {
+      pushed.routine = routineHash(); pushed.base = splitDoc(st); transitional.delete('routine'); savePushed();
       dirty = false;
     }
     // Sin registro de haber subido la rutina desde acá (dispositivo que no sincronizaba hace mucho):
@@ -435,7 +490,7 @@
     if (dirty && transitional.has('routine')) {
       transitional.delete('routine');
       if (!remoteNewer) return false;                    // la local es la más nueva: se sube
-      backupConflict('routine', { routine: st.routine, weightUnit: st.weightUnit, exerciseComments: st.exerciseComments, bodyweights: st.bodyweights, exerciseAliases: st.exerciseAliases });
+      keepCopy();
       dirty = false;                                     // transición: gana la nube (con copia local)
     }
 
@@ -443,11 +498,11 @@
       take = remoteNewer;
     } else if (global.EXAMPLE_DATA && sig(st.routine) === sig(global.EXAMPLE_DATA.routine)) {
       take = true;                                       // rutina de fábrica sin tocar: gana la de la nube
-    } else if ((Number(st.routineUpdatedAt) || 0) > 0) {
-      take = false;                                      // ya sincronizada antes y editada acá: gana lo local
+    } else if ((Number(st.routineUpdatedAt) || 0) > 0 && (!remoteNewer || splitDoc(data).routine === splitDoc(st).routine)) {
+      take = false;                                      // ya sincronizada antes y editada solo acá: gana lo local
     } else {
-      // Rutina personalizada que nunca se subió y la nube ya tiene otra: preguntar.
-      take = Cloud.confirm('En la nube ya hay una rutina guardada y en este dispositivo hay otra distinta.\n\nAceptar = usar la de la nube\nCancelar = quedarse con la de este dispositivo y subirla');
+      // Rutina personalizada que nunca se subió (o que cambió en los dos lados) y la nube tiene otra: preguntar.
+      take = !Cloud.confirm('En la nube ya hay una rutina guardada y en este dispositivo hay otra distinta.\n\nAceptar = dejar la de este dispositivo y subirla\nCancelar = usar la de la nube (la de acá queda guardada como copia)');
       if (take) S.backup('nube');
     }
     if (!take) {
@@ -460,6 +515,7 @@
     const before = JSON.parse(JSON.stringify(st.routine.days));
     S.setRoutine(data.routine, data.weightUnit, data.updatedAt, data.exerciseComments, data.bodyweights, data.exerciseAliases);   // sin el campo, se conservan los locales
     pushed.routine = routineHash();
+    pushed.base = splitDoc(S.state);
     savePushed();
     if (S.fillRoutineGaps(S.state.routine.days, before)) S.commit();   // la de la nube no borra músculos de acá: se sube la unión
     return true;
@@ -479,7 +535,7 @@
       const k = 's:' + s.id;
       const clean = pushed[k] === sessionHash(s);
       if (pushed[k] && !remoteIds.has(s.id) && (clean || transitional.has(k))) {
-        if (!clean) backupConflict('session', s);        // transición: se respeta el borrado, con copia local
+        if (!clean) keepCopy();                          // transición: se respeta el borrado, con copia local
         S.removeSession(s.id);
         delete pushed[k];
         transitional.delete(k);
@@ -571,7 +627,17 @@
     const rh = routineHash();
     if (sent('routine') !== rh) {
       st.routineUpdatedAt = now;
-      ops.push({ key: 'routine', hash: rh, ref: routineRef(),
+      const parts = splitDoc(st);
+      // Se mandan solo las partes que cambiaron acá: lo que otro dispositivo haya cambiado mientras tanto queda.
+      let fields = null;
+      if (pushed.base && routineExists) {
+        fields = Object.keys(parts).filter((f) => !same(parts[f], pushed.base[f]));
+        Object.keys(parts).forEach((f) => { if (!fields.includes(f)) delete parts[f]; });
+        if (parts.routine) fields.push('weightUnit');
+        fields.push('updatedAt');
+      }
+      if (parts.routine) pushed.sentRoutine = parts.routine;
+      ops.push({ key: 'routine', hash: rh, ref: routineRef(), fields, parts,
                  data: { routine: st.routine, weightUnit: st.weightUnit, updatedAt: now,
                          exerciseComments: st.exerciseComments || {}, bodyweights: st.bodyweights || [],
                          exerciseAliases: st.exerciseAliases || {} } });
@@ -583,7 +649,7 @@
       const h = sessionHash(s);
       if (sent(k) !== h) {
         s.updatedAt = now;
-        ops.push({ key: k, hash: h, ref: sessionRef(s.id), data: JSON.parse(JSON.stringify(s)) });
+        ops.push({ key: k, hash: h, ref: sessionRef(s.id), data: { ...JSON.parse(JSON.stringify(s)), fx: 1 } });
       }
     });
     Object.keys(Object.assign({}, pushed, inflight)).forEach((k) => {
@@ -606,6 +672,7 @@
         delete inflight[o.key];
         if (!ok) return;                                 // queda '?' / 'del': se vuelve a pedir
         if (o.del) delete pushed[o.key]; else pushed[o.key] = o.hash;
+        if (o.parts) pushed.base = { ...pushed.base, ...o.parts };
       });
       savePushed();
       hasPending = Object.keys(inflight).length > 0;
@@ -618,7 +685,7 @@
     for (let i = 0; i < ops.length; i += 400) {
       const chunk = ops.slice(i, i + 400);
       const batch = db.batch();
-      chunk.forEach((o) => (o.del ? batch.delete(o.ref) : batch.set(o.ref, o.data)));
+      chunk.forEach((o) => (o.del ? batch.delete(o.ref) : o.fields ? batch.set(o.ref, o.data, { mergeFields: o.fields }) : batch.set(o.ref, o.data)));
       batch.commit().then(() => {
         if (!settle(chunk, true)) return;
         hadError = false; Cloud.lastError = '';
@@ -645,7 +712,7 @@
     if (hit.length <= MASS_LIMIT || S.takeBulkOk()) return false;
     const dels = hit.filter((o) => o.del).length, reps = hit.length - dels;
     const what = [reps ? `reemplazar ${reps} sesión(es)` : '', dels ? `borrar ${dels} sesión(es)` : ''].filter(Boolean).join(' y ');
-    const useCloud = Cloud.confirm(`Este dispositivo quiere ${what} en la nube de una sola vez. Eso pasa cuando los datos de acá están viejos.\n\nAceptar = usar lo de la nube (recomendado)\nCancelar = subir lo de este dispositivo`);
+    const useCloud = !Cloud.confirm(`Este dispositivo quiere ${what} en la nube de una sola vez. Eso pasa cuando los datos de acá están viejos.\n\nAceptar = subir lo de este dispositivo y reemplazar lo de la nube\nCancelar = usar lo de la nube (recomendado; lo de acá queda como copia)`);
     if (!useCloud) return false;
     S.backup('nube');                                  // lo de este dispositivo queda como copia
     hit.forEach((o) => {
