@@ -330,6 +330,9 @@ body.kb #tabs { display: none; }
 .ex { scroll-margin-top: calc(72px + env(safe-area-inset-top)); }   /* debajo de .sess-bar */
 .ex-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .ex.done { box-shadow: inset 0 0 0 1px var(--accent-line); }
+.ex .late { position: relative; z-index: 1; margin: 8px 0 0; }   /* se ve aunque la tarjeta esté plegada */
+.ex.min > .late { display: block; }
+.late button { display: block; width: 100%; margin-top: 8px; min-height: 44px; }
 .ex.done h3::after { content: " ✓"; color: var(--ok); }
 .target { color: var(--muted); font-weight: 500; white-space: nowrap; font-size: .875rem; font-variant-numeric: tabular-nums; }
 .note { background: var(--card); border-radius: var(--radius-sm); padding: 12px 14px; font-size: .9375rem; margin: 0 0 12px; }

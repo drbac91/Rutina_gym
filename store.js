@@ -217,6 +217,27 @@
   /** Volumen de una serie (peso × reps, más la parte drop si la tiene). */
   /** Superseries: rachas de ejercicios CONSECUTIVOS con la misma marca "group".
    *  Devuelve listas de índices; una racha de 1 es un ejercicio normal. */
+  /** Estado de cada parada de la sesión (ejercicio o superserie). Solo lectura. `cur` = índice del que se está usando. */
+  function routeState(list, cur) {
+    const stops = groupRuns(list).map((idxs) => {
+      const exs = idxs.map((i) => list[i]), total = Math.max(0, ...exs.map((e) => e.sets.length));
+      let done = 0, pending = -1;
+      for (let j = 0; j < total; j++) {
+        if (exs.every((e) => !e.sets[j] || e.sets[j].done)) done++;
+        else if (pending < 0) pending = j;
+      }
+      return { i: idxs[0], idxs, done, total, pending, touched: exs.some((e) => e.sets.some((st) => st.done)) };
+    });
+    const full = (p) => p.total > 0 && p.done === p.total;
+    const now = stops.find((p) => p.i === cur && p.touched && !full(p)) || stops.find((p) => !full(p));
+    stops.forEach((p, k) => {
+      const behind = stops.slice(k + 1).some((q) => q.touched);
+      p.late = p !== now && !full(p) && p.done > 0 && behind;   // empezado y dejado atrás: se puede avisar
+      p.state = full(p) ? 'hecho' : p === now ? 'ahora' : behind ? 'atras' : p.touched ? 'parcial' : 'falta';
+    });
+    return stops;
+  }
+
   function groupRuns(list) {
     const runs = [];
     list.forEach((e, i) => {
@@ -2176,7 +2197,7 @@
     BARS, BRICK_KG, MUSCLES, LEGACY_MUSCLES, BACK_MUSCLES, E1RM_MAX_REPS, SECONDARY_MUSCLE_FACTOR, EFFECTIVE_RIR_MAX,
     e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, muscleFinder, dayMuscles, DAY_THIRD_MIN, DAY_FULL_MIN, sessionMinutes,
     mergeRemoteExtras, bodyweightSeries, bodyweightAt, bodyweightTrend, weightVsStrength, setBodyweight, deleteBodyweight, normBodyweights, setSessionExtra, setSessionDeload, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
-    isDropExercise, blankDrop, setVolume, groupRuns, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
+    isDropExercise, blankDrop, setVolume, groupRuns, routeState, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
     bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, bigJump, restSuggest, deloadDue, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
