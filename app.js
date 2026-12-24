@@ -2134,7 +2134,7 @@
     return `
       <div class="card stack">
         <h2>Volver a una fecha anterior</h2>
-        <p class="muted">Si algo se borró o cambió por error, volvé a cómo estaba la app ese día. Lo de ahora queda guardado.</p>
+        <p class="muted">Si algo se borró o cambió por error, volvé a cómo estaba la app ese día. Lo que cargaste después se borra en todos tus dispositivos; antes queda una copia en este.</p>
         ${pts.map((p) => `<button class="block" data-act="${p.act}" data-at="${esc(String(p.key))}" data-id="${esc(String(p.key))}" data-label="${esc(dayLabel(p.at))}">${esc(dayLabel(p.at))}</button>`).join('')}
       </div>`;
   }
@@ -2907,20 +2907,20 @@ Si entendiste, pedime la rutina.`;
       }
       case 'import-json': document.getElementById('file').click(); break;
       case 'restore-backup': {
-        if (confirm(`¿Volver a cómo estaba la app: ${btn.dataset.label.toLowerCase()}?\n\nLo de ahora queda guardado.`)) {
+        if (confirm(`¿Volver a cómo estaba la app: ${btn.dataset.label.toLowerCase()}?\n\nLo que cargaste después de esa fecha se borra, también en tus otros dispositivos. Antes queda guardada una copia de lo de ahora en este teléfono.`)) {
           if (S.restoreBackup(Number(btn.dataset.at))) { toast('Listo ✓'); go('history'); } else alert('No se pudo volver a esa fecha.');
         }
         break;
       }
       case 'app-update': location.reload(); break;
       case 'restore-daily': {
-        if (confirm(`¿Volver a cómo estaba la app: ${btn.dataset.label.toLowerCase()}?\n\nLo de ahora queda guardado.`)) {
+        if (confirm(`¿Volver a cómo estaba la app: ${btn.dataset.label.toLowerCase()}?\n\nLo que cargaste después de esa fecha se borra, también en tus otros dispositivos. Antes queda guardada una copia de lo de ahora en este teléfono.`)) {
           if (S.restoreDaily(Number(btn.dataset.at))) { toast('Listo ✓'); go('history'); } else alert('No se pudo volver a esa fecha.');
         }
         break;
       }
       case 'restore-cloud': {
-        if (!confirm(`¿Volver a cómo estaba la app: ${btn.dataset.label.toLowerCase()}?\n\nLo de ahora queda guardado.`)) break;
+        if (!confirm(`¿Volver a cómo estaba la app: ${btn.dataset.label.toLowerCase()}?\n\nLo que cargaste después de esa fecha se borra, también en tus otros dispositivos. Antes queda guardada una copia de lo de ahora en este teléfono.`)) break;
         const label = btn.innerHTML;
         btn.disabled = true; btn.textContent = 'Trayendo la copia…';
         Cloud.restoreBackup(btn.dataset.id).finally(() => { btn.disabled = false; btn.innerHTML = label; }).then((ok) => { if (ok) { toast('Listo ✓'); go('history'); } else alert('No se pudo volver a esa fecha.'); },
