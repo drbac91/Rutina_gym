@@ -672,6 +672,11 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .6; }
   color: var(--muted); margin-top: -2px; font-variant-numeric: tabular-nums; letter-spacing: .005em;
 }
 .ssinputs .tot { grid-column: 1; }
+.swap-box { scroll-margin-top: calc(env(safe-area-inset-top) + 80px); }   /* que la barra de avance no tape el título */
+.swap-t { margin: 0; font-weight: 600; }
+.swap-alts { display: grid; gap: 6px; }
+.swap-alts button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 8px 12px; text-align: left; }
+.swap-alts small { flex: none; color: var(--muted); font-weight: 400; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .chip { min-height: 44px; padding: 0 12px; border-radius: 99px; font-size: .9063rem; background: none; box-shadow: inset 0 0 0 1px var(--sep); }
 .chip:active { background: var(--fill); }

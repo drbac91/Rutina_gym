@@ -1045,6 +1045,27 @@
     return session;
   }
 
+  /** Ejercicios del mismo músculo principal para cambiar el de la sesión: [{ name, eq }], el más parecido primero.
+   *  Sale de la tabla revisada (fotos.js). Si la persona ya usa uno, va con SU nombre: así sigue el mismo historial. */
+  function alternatives(session, idx) {
+    const ex = session && session.exercises[idx];
+    if (!ex || typeof Fotos === 'undefined' || !Fotos.ALTS) return [];
+    const idOf = (name) => (Fotos.of(exKey(name)) || {}).id;
+    const cur = Fotos.ALTS.find((a) => a.id === idOf(ex.name)), mus = muscleFinder()(ex);
+    const prim = (mus ? mus.primary : cur ? [cur.muscle] : []).flatMap((m) => (m === 'Espalda' ? BACK_MUSCLES : [m]));
+    const today = new Set(session.exercises.map((e) => idOf(e.name)));
+    const mine = new Map();
+    [...exerciseNames(), ...state.routine.days.flatMap((d) => d.exercises)].forEach(({ name }) => {
+      const id = idOf(name);
+      if (id && !mine.has(id)) mine.set(id, name);
+    });
+    // Primero el mismo tipo de movimiento, después los que ya usa y, a igualdad, los de otro equipo (la máquina está ocupada).
+    const score = (a) => (cur && a.comp === cur.comp ? 4 : 0) + (mine.has(a.id) ? 2 : 0) + (cur && a.eq !== cur.eq ? 1 : 0);
+    return Fotos.ALTS.filter((a) => prim.includes(a.muscle) && !today.has(a.id))
+      .sort((a, b) => prim.indexOf(a.muscle) - prim.indexOf(b.muscle) || score(b) - score(a))
+      .map((a) => ({ name: mine.get(a.id) || a.name, eq: a.eq }));
+  }
+
   /** Cambia un ejercicio de la sesión en curso por otro, SOLO en esta sesión (la rutina no se toca).
    *  Las series ya hechas quedan en el original; el nuevo va después con las que faltan (fuera de la
    *  superserie) y arranca con lo de su última vez. Devuelve el índice del nuevo o -1. */
@@ -2203,7 +2224,7 @@
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,
     backup, listBackups, restoreBackup, restoreState, dailyBackup, listDaily, restoreDaily, lostExtras, recoverExtras, currentSig: () => contentSig(state), lostRoutineInfo: () => lostRoutineInfo(false), recoverRoutineInfo, routineSplitSuggestion, splitRoutineAt, fillEffort, fillRoutineGaps, allowBulk, takeBulkOk, setRoutine, upsertSession, removeSession, resetToSeed,
-    swapExercise, parseRoutineImport, replaceRoutine, savedRoutines, useSavedRoutine, deleteSavedRoutine,
+    swapExercise, alternatives, parseRoutineImport, replaceRoutine, savedRoutines, useSavedRoutine, deleteSavedRoutine,
     /** Forma normalizada (para que cloud.js compare CONTENIDO, sin importar orden ni campos vacíos). */
     canonSession: (x) => { const { updatedAt, ...rest } = normSession(x); return rest; },
     canonRoutine: (r) => normalize({ routine: r }).routine,
