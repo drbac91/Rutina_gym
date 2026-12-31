@@ -666,8 +666,17 @@
     if (!ui.swap || ui.swap.sid !== s.id || ui.swap.i !== i) {
       return `<button class="link-btn" data-act="swap-ex" data-i="${i}">Cambiar ${withName ? esc(ex.name) : 'ejercicio'}</button>`;
     }
-    return `<div class="stack swap-box">
-        <label>Cambiar ${esc(ex.name)} por (solo hoy; la rutina no cambia)
+    const alts = S.alternatives(s, i), eq = ui.swap.eq || '';
+    const eqs = ['Mancuernas', 'Peso corporal'].filter((q) => alts.some((a) => a.eq === q));
+    const list = alts.filter((a) => !eq || a.eq === eq).slice(0, 5);
+    const sug = !alts.length ? '' : `
+        <p class="swap-t">Cambiar ${esc(ex.name)} por <span class="muted">(solo hoy)</span></p>
+        ${eqs.length && alts.length > 5 ? `<div class="chips" role="group" aria-label="Equipo">${['', ...eqs].map((q) =>
+          `<button class="chip ${q === eq ? 'on' : ''}" aria-pressed="${q === eq}" data-act="swap-eq" data-eq="${q}">${q || 'Todo'}</button>`).join('')}</div>` : ''}
+        <div class="swap-alts">${list.map((a) =>
+          `<button data-act="swap-go" data-name="${esc(a.name)}"><span>${esc(a.name)}</span><small>${esc(a.eq)}</small></button>`).join('')}</div>`;
+    return `<div class="stack swap-box">${sug}
+        <label>${sug ? 'O escribí otro' : `Cambiar ${esc(ex.name)} por (solo hoy; la rutina no cambia)`}
           <input data-swap list="ex-names" autocomplete="off" enterkeyhint="done" placeholder="Nombre del ejercicio"></label>
         ${nameList()}
         <div class="row"><button class="primary" data-act="swap-go">Cambiar</button><button data-act="swap-cancel">Cancelar</button></div>
@@ -2638,12 +2647,19 @@ Si entendiste, pedime la rutina.`;
       }
       case 'swap-ex':
         ui.swap = { sid: c.s.id, i: +btn.dataset.i }; render();
-        { const inp = document.querySelector('[data-swap]'); if (inp) { inp.focus(); inp.scrollIntoView({ block: 'center' }); } }
+        { // Con sugerencias no se enfoca el campo: el teclado las taparía.
+          const inp = document.querySelector('[data-swap]'), first = document.querySelector('.swap-alts button');
+          if (first) { first.focus({ preventScroll: true }); first.closest('.swap-box').scrollIntoView({ block: 'start' }); }
+          else if (inp) { inp.focus(); inp.scrollIntoView({ block: 'center' }); } }
+        break;
+      case 'swap-eq':
+        ui.swap.eq = btn.dataset.eq; render();
+        { const on = document.querySelector('.swap-box .chip.on'); if (on) on.focus({ preventScroll: true }); }
         break;
       case 'swap-cancel': ui.swap = null; render(); break;
       case 'swap-go': {
         const inp = document.querySelector('[data-swap]');
-        const name = inp ? inp.value.trim() : '';
+        const name = btn.dataset.name || (inp ? inp.value.trim() : '');
         const { s } = c, i = ui.swap && ui.swap.sid === (s && s.id) ? ui.swap.i : -1;
         if (!name) { fieldErr(inp, 'Escribí el ejercicio nuevo'); break; }
         const snap = JSON.stringify(s.exercises);
