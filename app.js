@@ -389,7 +389,7 @@
         ${ICON.chevron}
       </button>`).join('');
     const dl = S.deloadDue();
-    const deloadNote = dl ? `<div class="note"><b>Toca una descarga:</b> llevás ${dl.weeks} semanas seguidas. Hacé esta más liviana y marcá «Semana de descarga» al empezar.</div>` : '';
+    const deloadNote = dl ? `<div class="note"><b>Toca una descarga:</b> ${dl.tired > 1 ? `${dl.tired} ejercicios trabados` : `llevás ${dl.weeks} semanas seguidas`}. Hacé esta semana más liviana y marcá «Semana de descarga» al empezar.</div>` : '';
     return `<h1>¿Qué día entrenás?</h1>${tourCard}${exampleNote()}${deloadNote}${hero}${others ? `<div class="card daylist">${others}</div>` : ''}`;
   }
 
@@ -430,7 +430,9 @@
 
   /** Objetivo de hoy: { w, reps, list } o null. Con el mismo peso, a ninguna serie se le pide menos de lo que
    *  ya hizo: `list` trae la meta serie por serie (la floja sube, las otras se sostienen). */
-  function progGoal(ex, p) {
+  function progGoal(ex, p, deload) {
+    // Descarga: mismo peso, una serie menos y 2 reps menos (cerca de la mitad del volumen; Helms, Pyramid 2.0, cap. 3).
+    if (deload && !p.drop && p.verdict !== 'volver') return { w: p.weight, reps: Math.max(1, Math.min(...p.reps) - 2), sets: Math.max(1, p.sets - 1), deload: true };
     const g = goalFor(ex, p);
     if (g && !p.drop && g.w === p.weight) g.list = Array.from({ length: p.sets }, (_, j) => Math.max(g.reps, p.reps[j] || 0));
     return g;
@@ -462,12 +464,12 @@
   }
 
   /** Aviso de un drop set: habla de las dos partes y de todas las series. */
-  function dropText(p, w, who, micro) {
+  function dropText(p, w, who, micro, fix) {
     const d = p.drop, plan = `${p.range[0]} + ${d.reps} en las ${d.sets} series`;
     const kg = `<b>${fmt(w)}${d.weight && (p.verdict !== 'subir' || micro) ? ' + ' + fmt(d.weight) : ''} ${unit()}</b>`;
     if (micro) return `<b>${who}Antes de subir, una rep más:</b> ${kg}, ${p.range[0] + 1} + ${d.reps} en todas las series.`;
     if (p.verdict === 'subir') return `<b>${who}Listo para subir:</b> ${kg}, y subí también la segunda parte.`;
-    if (p.verdict === 'estancado') return `<b>${who}Estancado hace ${p.sessions} sesiones:</b> repetí ${kg} y descansá más entre series.`;
+    if (p.verdict === 'estancado') return `<b>${who}Estancado hace ${p.sessions} sesiones:</b> repetí ${kg} y ${fix}.`;
     if (p.verdict === 'progresa') return '';
     if (p.verdict === 'consolidar' && d.done >= d.total) return `<b>${who}Repetí</b> ${kg}${p.why.includes('límite') ? ', sin llegar al límite' : ' una vez más antes de subir'}.`;
     return `<b>${who}Repetí</b> ${kg} y buscá ${plan}.`;
@@ -478,29 +480,31 @@
   function stallNote(s, i, withName) {
     const ex = s.exercises[i];
     const p = !s.finished && S.progressionOf(S.exKey(ex.name), !!ex.drop);
-    const g = p && progGoal(ex, p);
-    if (!g) return '';
+    const g = p && progGoal(ex, p, s.deload);
+    if (!g || (s.deload && p.drop)) return '';
     const who = withName ? esc(ex.name) + ': ' : '';
     const attrs = `data-stall="${i}" data-named="${withName ? 1 : ''}"`;
     const [lo, hi] = p.range, mode = loadMode(ex);
-    const ok = ex.sets.filter((st) => st.done && st.weight >= g.w && st.reps >= goalReps(g, ex.sets.indexOf(st)) && (!p.drop || (st.drop && st.drop.reps >= p.drop.reps)));
+    const ok = g.deload ? [] : ex.sets.filter((st) => st.done && st.weight >= g.w && st.reps >= goalReps(g, ex.sets.indexOf(st)) && (!p.drop || (st.drop && st.drop.reps >= p.drop.reps)));
     // Con número fijo o drop set, el objetivo es de todas las series; con rango escrito alcanza una.
     if (ok.length >= (lo < hi ? 1 : ex.sets.length)) return `<div class="note stall-ok" ${attrs}><b>${who}Objetivo cumplido:</b> ${fmt(ok[0].weight)} ${unit()} × ${repsText(g)}${p.drop ? ' + ' + p.drop.reps : ''}${lo < hi ? '' : ' en todas las series'}</div>`;
     const bar = mode === 'bar' && ex.bar != null ? ex.bar : 0;
     const how = bar ? ` (${fmt((g.w - bar) / 2)} por lado)` : mode === 'bricks' ? ` (${fmt(g.w / S.BRICK_KG)} bloques)` : '';
     const goal = `<b>${fmt(g.w)} ${unit()} × ${repsText(g)}</b>${how}`;
-    const txt = p.drop ? dropText(p, g.w, who, g.micro) : {
+    const vol = p.verdict === 'estancado' ? S.volumeStatus(ex) : '';
+    const fix = vol === 'low' ? 'sumale una serie' : vol === 'high' ? 'sacale una serie' : 'descansá más entre series';
+    const txt = g.deload ? `<b>${who}Descarga:</b> ${goal}, ${g.sets} ${g.sets === 1 ? 'serie' : 'series'}.` : p.drop ? dropText(p, g.w, who, g.micro, fix) : {
       subir: `<b>${who}${g.micro ? 'Antes de subir, una rep más' : 'Listo para subir'}:</b> ${goal}.`,
       volver: `<b>${who}Volvés después de ${p.days} días:</b> ${goal}, un poco más liviano.`,
       consolidar: `<b>${who}${p.plus ? 'Sumá una rep antes de subir' : 'Repetí el peso'}:</b> ${goal}.`,
       reps: `<b>${who}Objetivo:</b> ${goal}.`,
-      estancado: `<b>${who}Estancado hace ${p.sessions} sesiones:</b> no subas. Buscá ${goal} y descansá más entre series.`,
+      estancado: `<b>${who}Estancado hace ${p.sessions} sesiones:</b> no subas. Buscá ${goal} y ${fix}.`,
       retroceso: `<b>${who}Bajaron tus reps:</b> repetí ${goal} o hacé una semana más liviana.`,
     }[p.verdict];
     if (!txt) return '';
     // Un toque carga lo aconsejado en las series sin ✓ (sin marcarlas): nada se anota hasta que las hagas.
     const use = mode === 'bar' && ex.bar == null ? '' : `<button class="use-goal" data-act="use-goal" data-i="${i}">Usar ${fmt(g.w)} ${unit()} × ${repsText(g)}</button>`;
-    const warn = ['estancado', 'retroceso'].includes(p.verdict) || (p.verdict === 'consolidar' && /debajo|todavía/.test(p.why));
+    const warn = !g.deload && (['estancado', 'retroceso'].includes(p.verdict) || (p.verdict === 'consolidar' && /debajo|todavía/.test(p.why)));
     return `<div class="note ${warn ? 'revisar' : ''}" ${attrs}>${txt}${use}</div>`;
   }
 
@@ -749,7 +753,7 @@
       </div>
       ${s.extra || (editing && s.finished) || (!s.finished && !stale && S.pendingFor(s)) ? `<label class="opt"><span><b>Es un complemento</b><small>Ejercicios que quedaron sin hacer en este ciclo. No cuenta como un día más.</small></span>
         <input type="checkbox" data-f="extra"${s.extra ? ' checked' : ''}></label>` : ''}
-      <label class="opt"><span><b>Semana de descarga</b><small>Más liviana a propósito: no cuenta para subir de peso.</small></span>
+      <label class="opt"><span><b>Semana de descarga</b><small>Mismo peso, una serie y 2 reps menos por ejercicio. No cuenta para subir.</small></span>
         <input type="checkbox" data-f="deload"${s.deload ? ' checked' : ''}></label>
       <div class="sess-bar" id="sess-bar">${sessBarHtml(s)}</div>
       ${helpBox('session', 'Marcá con ✓ cada serie que terminás; tocá el nombre de otro ejercicio para abrirlo. Al final te pregunto qué hacer con las que queden sin ✓.' + (S.opt('rir') ? ' <b>RIR</b> (opcional) = cuántas repeticiones más podrías haber hecho.' : ''))}
@@ -1319,7 +1323,7 @@
     const body = {
       summary: () => bentoCard() + cyclesCard() + weekCard() + dayChartCard() + cycleChartCard(),
       exercise: () => exerciseHtml + stallsCard(),
-      muscles: () => muscleCard(),
+      muscles: () => volumeCard() + muscleCard(),
       body: () => bodyweightCard(),
     };
     const empty = ui.progSec !== 'body' && !S.exerciseNames().length;   // el peso corporal se puede cargar sin haber entrenado
@@ -1369,6 +1373,18 @@
       </div>`;
   }
 
+  /** Qué sumar o sacar según las series semanales por músculo: a lo sumo 3 líneas, lo más lejos del objetivo primero. */
+  function volumeCard() {
+    const v = S.volumeCheck();
+    if (!v) return '';
+    const low = v.groups.filter((g) => g.status === 'low').sort((a, b) => a.sets - b.sets);
+    const high = v.groups.filter((g) => g.status === 'high' && g.stuck);   // muchas series solo molesta si no avanza
+    const lines = S.deloadDue() ? ['Primero hacé la semana de descarga.'] : v.skipping ? [`Hacés ${v.perWeek} de ${v.days} días por semana. Completalos antes de sumar series.`]
+      : [...high.map((g) => `<b>${esc(g.group)}:</b> ${g.sets} series y trabado. Sacá 2.`),
+        ...low.map((g) => `<b>${esc(g.group)}:</b> ${g.sets} series. Sumá ${Math.min(2, S.SETS_MIN - g.sets)}${g.days < 2 ? ' en otro día' : ''}.`)].slice(0, 3);
+    return lines.length ? `<div class="card"><h2>Para ajustar</h2>${lines.map((l) => `<div class="hist-ex">${l}</div>`).join('')}</div>` : '';
+  }
+
   /** Series por grupo muscular en la semana elegida (principal 1, secundario 0,5). */
   function muscleCard() {
     const weeks = S.weeklyStats().map((w) => w.week).reverse();
@@ -1389,7 +1405,7 @@
         ${rows ? `${bodySvg(new Map(list.filter((x) => x.sets).map((x) => [x.muscle, .3 + .7 * x.sets / max])), 'week')}<div class="mlist">${rows}</div>` : '<p class="muted chart-empty">Ningún ejercicio de esa semana tiene músculos asignados. Asignalos en Rutina (abrí cada ejercicio).</p>'}
         ${list.some((x) => !x.sets) ? '<p class="muted"><span class="warn-txt">En naranja:</span> músculos de tu rutina que esa semana no entrenaste.</p>' : ''}
         ${unassigned ? `<p class="muted">${unassigned} serie(s) de ejercicios sin músculos asignados no se cuentan.</p>` : ''}
-        <p class="muted">Músculo principal = 1 serie · secundario = ${fmt(S.SECONDARY_MUSCLE_FACTOR)}.</p>
+        <p class="muted">Objetivo: ${S.SETS_MIN} a ${S.SETS_MAX} por semana en los músculos grandes. Secundario = ${fmt(S.SECONDARY_MUSCLE_FACTOR)}.</p>
       </div>`;
   }
 
@@ -2538,7 +2554,7 @@ Si entendiste, pedime la rutina.`;
       }
       case 'use-goal': {
         const s = c.s, ex = s.exercises[+btn.dataset.i];
-        const p = S.progressionOf(S.exKey(ex.name), !!ex.drop), g = p && progGoal(ex, p);
+        const p = S.progressionOf(S.exKey(ex.name), !!ex.drop), g = p && progGoal(ex, p, s.deload);
         if (!g) break;
         const before = JSON.stringify(ex.sets), mode = loadMode(ex), step = unit() === 'lb' ? 5 : 2.5;
         const val = (w) => (mode === 'bar' ? Math.round(((w - ex.bar) / 2) * 100) / 100 : mode === 'bricks' ? Math.round(w / S.BRICK_KG) : w);
@@ -2549,6 +2565,8 @@ Si entendiste, pedime la rutina.`;
             setWeight(st, ex, 'd' + LOAD_KEY[mode], val(p.drop.weight + (p.verdict === 'subir' && !g.micro ? step : 0))); st.drop.reps = p.drop.reps;
           }
         });
+        // Descarga: saca la serie de más si no está hecha (en superserie no: las vueltas van juntas).
+        if (g.deload && !ex.group) while (ex.sets.length > g.sets && !ex.sets[ex.sets.length - 1].done) ex.sets.pop();
         S.commit(); render(); flash(...setRows(btn.dataset.i));
         toast('Cargado en las series sin ✓', { label: 'Deshacer', fn: () => {
           if (currentSession() !== s) { toast('Ya no se puede deshacer'); return; }
@@ -3099,7 +3117,7 @@ Si entendiste, pedime la rutina.`;
     }
     if (el.dataset.f === 'deload') {
       const s = currentSession();
-      if (s) { S.setSessionDeload(s, el.checked); toast(el.checked ? 'Descarga: no cuenta para subir de peso' : 'Vuelve a contar para la progresión'); }
+      if (s) { S.setSessionDeload(s, el.checked); toast(el.checked ? 'Descarga: no cuenta para subir de peso' : 'Vuelve a contar para la progresión'); render(); }
       return;
     }
     if (el.dataset.f === 'extra') {
