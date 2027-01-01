@@ -2663,11 +2663,15 @@ Si entendiste, pedime la rutina.`;
         const { s } = c, i = ui.swap && ui.swap.sid === (s && s.id) ? ui.swap.i : -1;
         if (!name) { fieldErr(inp, 'Escribí el ejercicio nuevo'); break; }
         const snap = JSON.stringify(s.exercises);
-        if (S.swapExercise(s, i, name) < 0) { toast('Es el mismo ejercicio'); break; }
+        const ni = S.swapExercise(s, i, name), fold = new Map(ui.fold);
+        if (ni < 0) { toast('Es el mismo ejercicio'); break; }
+        const first = S.groupRuns(s.exercises).find((r) => r.includes(ni))[0];
+        ui.fold.set(s.id + ':' + first, false);   // el nuevo queda abierto y a la vista
         ui.swap = null; render();
+        document.querySelector(`.card.ex[data-ex="${first}"]`).scrollIntoView({ block: 'start' });
         toast(`Cambiado solo por hoy`, { label: 'Deshacer', fn: () => {
           if (currentSession() !== s) { toast('Ya no se puede deshacer'); return; }
-          s.exercises = JSON.parse(snap); S.commit(); render();
+          s.exercises = JSON.parse(snap); ui.fold = fold; S.commit(); render();
         } });
         break;
       }
@@ -3186,7 +3190,7 @@ Si entendiste, pedime la rutina.`;
   $view.addEventListener('keydown', (e) => {
     const el = e.target;
     if (e.key === 'Enter' && el.matches && el.matches('input[data-swap]')) {   // Enter en "Cambiar ejercicio" = Cambiar
-      e.preventDefault(); el.closest('.swap-box').querySelector('[data-act="swap-go"]').click(); return;
+      e.preventDefault(); el.closest('.swap-box').querySelector('[data-act="swap-go"]:not([data-name])').click(); return;
     }
     if (e.key !== 'Enter' || !el.matches || !el.matches('input[data-rf]')) return;
     const fields = [...el.closest('details.exe').querySelectorAll('[data-rf]')];
