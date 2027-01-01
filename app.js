@@ -3297,7 +3297,8 @@ Si entendiste, pedime la rutina.`;
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { resumeHere(); restSync(); } });
   window.addEventListener('focus', resumeHere);
-  window.addEventListener('pageshow', (e) => { if (e.persisted) resumeHere(); });
+  // Al volver con «Atrás», Safari revive la página congelada pero con Firestore ya apagado: solo recargar lo recupera.
+  window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
   /* Datos nuevos de la nube (ej.: cargaste algo desde otro dispositivo). Si estás
      escribiendo en un campo se espera a que termines para no cortarte la edición. */
