@@ -434,6 +434,8 @@
     // Descarga: mismo peso, una serie menos y 2 reps menos (cerca de la mitad del volumen; Helms, Pyramid 2.0, cap. 3).
     if (deload && !p.drop && p.verdict !== 'volver') return { w: p.weight, reps: Math.max(1, Math.min(...p.reps) - 2), sets: Math.max(1, ((ex.target && ex.target.sets) || p.sets) - 1), deload: true };
     const g = goalFor(ex, p);
+    // Al volver de un parate, también una serie menos: retomar todo junto es un salto de carga (Rock Solid Resilience, cap. 9).
+    if (g && !p.drop && p.verdict === 'volver') g.sets = Math.max(1, ((ex.target && ex.target.sets) || p.sets) - 1);
     if (g && !p.drop && g.w === p.weight) g.list = Array.from({ length: p.sets }, (_, j) => Math.max(g.reps, p.reps[j] || 0));
     return g;
   }
@@ -493,9 +495,10 @@
     const goal = `<b>${fmt(g.w)} ${unit()} × ${repsText(g)}</b>${how}`;
     const vol = p.verdict === 'estancado' ? S.volumeStatus(ex) : '';
     const fix = vol === 'low' ? 'sumale una serie' : vol === 'high' ? 'sacale una serie' : 'descansá más entre series';
-    const txt = g.deload ? `<b>${who}Descarga:</b> ${goal}, ${g.sets} ${g.sets === 1 ? 'serie' : 'series'}.` : p.drop ? dropText(p, g.w, who, g.micro, fix) : {
+    const nSets = g.sets ? `, ${g.sets} ${g.sets === 1 ? 'serie' : 'series'}` : '';
+    const txt = g.deload ? `<b>${who}Descarga:</b> ${goal}${nSets}.` : p.drop ? dropText(p, g.w, who, g.micro, fix) : {
       subir: `<b>${who}${g.micro ? 'Antes de subir, una rep más' : 'Listo para subir'}:</b> ${goal}.`,
-      volver: `<b>${who}Volvés después de ${p.days} días:</b> ${goal}, un poco más liviano.`,
+      volver: `<b>${who}Volvés después de ${p.days} días:</b> ${goal}${nSets}.`,
       consolidar: `<b>${who}${p.plus ? 'Sumá una rep antes de subir' : 'Repetí el peso'}:</b> ${goal}.`,
       reps: `<b>${who}Objetivo:</b> ${goal}.`,
       estancado: `<b>${who}Estancado hace ${p.sessions} sesiones:</b> no subas. Buscá ${goal} y ${fix}.`,
@@ -2571,8 +2574,8 @@ Si entendiste, pedime la rutina.`;
             setWeight(st, ex, 'd' + LOAD_KEY[mode], val(p.drop.weight + (p.verdict === 'subir' && !g.micro ? step : 0))); st.drop.reps = p.drop.reps;
           }
         });
-        // Descarga: saca la serie de más si no está hecha; en superserie, la vuelta completa.
-        if (g.deload) run.forEach((e) => { while (e.sets.length > g.sets && !e.sets[e.sets.length - 1].done) e.sets.pop(); });
+        // Descarga o vuelta de un parate: saca la serie de más si no está hecha; en superserie, la vuelta completa.
+        if (g.sets) run.forEach((e) => { while (e.sets.length > g.sets && !e.sets[e.sets.length - 1].done) e.sets.pop(); });
         S.commit(); render(); flash(...setRows(btn.dataset.i));
         toast('Cargado en las series sin ✓', { label: 'Deshacer', fn: () => {
           if (currentSession() !== s) { toast('Ya no se puede deshacer'); return; }

@@ -27,6 +27,7 @@
     'dominada asistida': 'band assisted pull up', 'remo invertido': 'inverted row', 'remo gironda': 'seated cable rows',
     'una mano': 'one arm', 'un brazo': 'one arm', 'aduccion': 'thigh adductor', 'abduccion': 'thigh abductor',
     'remo caballo': 't bar row', 'remo en caballo': 't bar row', 'vuelo frontal': 'front raise', 'vuelo frontale': 'front raise',
+    'bicho muerto': 'dead bug', 'press pallof': 'pallof press', 'pallof': 'pallof press',
     'press en el piso': 'dumbbell floor press', 'sentadilla al cajon': 'barbell squat to a bench', 'sentadilla al banco': 'barbell squat to a bench',
     'peso muerto con barra hexagonal': 'trap bar deadlift', 'peso muerto hexagonal': 'trap bar deadlift', 'peso muerto trap bar': 'trap bar deadlift',
     'peso muerto a una pierna': 'kettlebell one legged deadlift', 'peso muerto unilateral': 'kettlebell one legged deadlift',

@@ -1087,7 +1087,7 @@
 
   /* Reemplazos cuando un ejercicio molesta, del más parecido al más suave. Base: Somerset y Pope, "Rock Solid Resilience"
      (2026), cap. 8, escaleras 8.1 a 8.5 y 8.7. Lo que no está en esas figuras (fondos, aperturas, jalones, remo con barra,
-     prensa, estocadas) sigue los mismos principios del capítulo. */
+     prensa, estocadas, abdominales) sigue los mismos principios del capítulo. */
   const REMOS = ['Dumbbell_Incline_Row', 'One-Arm_Dumbbell_Row'];
   const PAIN = [
     { zone: 'Hombro', from: ['Barbell_Bench_Press_-_Medium_Grip', 'Barbell_Incline_Bench_Press_-_Medium_Grip', 'Decline_Barbell_Bench_Press', 'Close-Grip_Barbell_Bench_Press'],
@@ -1106,6 +1106,8 @@
     { zone: 'Espalda baja', from: ['Barbell_Full_Squat', 'Smith_Machine_Squat', 'Hack_Squat', 'Barbell_Squat_To_A_Bench', 'Front_Barbell_Squat', 'Goblet_Squat'],
       to: ['Front_Barbell_Squat', 'Goblet_Squat', 'Split_Squat_with_Dumbbells', 'Dumbbell_Step_Ups', 'Barbell_Hip_Thrust'] },
     { zone: 'Espalda baja', from: ['Bent_Over_Barbell_Row', 'Reverse_Grip_Bent-Over_Rows'], to: [...REMOS, 'Lying_T-Bar_Row'] },
+    { zone: 'Espalda baja', from: ['Tuck_Crunch', 'Cable_Crunch', 'Air_Bike', 'Russian_Twist', 'Flat_Bench_Lying_Leg_Raise', 'Hanging_Leg_Raise', 'Ab_Roller'],
+      to: ['Plank', 'Dead_Bug', 'Pallof_Press'] },   // cap. 3 y 5: sin doblar ni girar la espalda con carga
     { zone: 'Rodilla', from: ['Barbell_Full_Squat', 'Front_Barbell_Squat', 'Smith_Machine_Squat', 'Hack_Squat', 'Goblet_Squat', 'Plie_Dumbbell_Squat', 'Split_Squat_with_Dumbbells',
       'Dumbbell_Lunges', 'Bodyweight_Walking_Lunge', 'Dumbbell_Step_Ups', 'Leg_Press', 'Leg_Extensions', 'Barbell_Squat_To_A_Bench'],
       to: ['Barbell_Squat_To_A_Bench', 'Romanian_Deadlift', 'Barbell_Deadlift', 'Good_Morning'] }
