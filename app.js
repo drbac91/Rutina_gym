@@ -428,6 +428,12 @@
     return `${t.sets || ex.sets.length}×${esc(t.reps)}${t.weight != null ? ' · ' + fmt(t.weight) + ' ' + unit() : ''}`;
   };
 
+  /** Saca de toda la superserie las vueltas sin hacer que sobran para que `ex` quede en `sets` series. */
+  function trimRun(run, ex, sets) {
+    const left = (e) => e.sets.filter((st) => !st.done).length, keep = Math.max(0, sets - (ex.sets.length - left(ex)));
+    run.forEach((e) => { while (left(e) > keep && !e.sets[e.sets.length - 1].done) e.sets.pop(); });
+  }
+
   /** Objetivo de hoy: { w, reps, list } o null. Con el mismo peso, a ninguna serie se le pide menos de lo que
    *  ya hizo: `list` trae la meta serie por serie (la floja sube, las otras se sostienen). */
   function progGoal(ex, p, deload) {
@@ -2575,7 +2581,8 @@ Si entendiste, pedime la rutina.`;
           }
         });
         // Descarga o vuelta de un parate: saca la serie de más si no está hecha; en superserie, la vuelta completa.
-        if (g.sets) run.forEach((e) => { while (e.sets.length > g.sets && !e.sets[e.sets.length - 1].done) e.sets.pop(); });
+        // Se comparan las que faltan, no el total: un ejercicio cambiado a mitad de camino arranca con menos filas que los demás.
+        if (g.sets) trimRun(run, ex, g.sets);
         S.commit(); render(); flash(...setRows(btn.dataset.i));
         toast('Cargado en las series sin ✓', { label: 'Deshacer', fn: () => {
           if (currentSession() !== s) { toast('Ya no se puede deshacer'); return; }

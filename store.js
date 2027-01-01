@@ -1143,7 +1143,8 @@
     const reps = ex.target.reps;
     const nx = { name, done: false, drop: ex.drop, group: ex.group, usesBar, usesBricks,
                  bar: usesBar && last ? last.bar : null,   // mismo orden que normSession
-                 target: { sets: nSets, reps, weight: null },
+                 // Series del plan, no las que quedaron: «Usar» ya pudo sacar una y el aviso la restaría de nuevo.
+                 target: { sets: Math.max(nSets, (ex.target.sets || 0) - done.length), reps, weight: null },
                  sets: buildSets({ usesBar, usesBricks, reps, targetWeight: null }, last, nSets, ex.drop) };
     const from = ex.swappedFrom || ex.name;
     withOptional(nx, 'swappedFrom', exKey(from) === exKey(name) ? null : from);   // volver al original lo deja limpio
