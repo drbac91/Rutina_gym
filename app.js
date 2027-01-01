@@ -551,11 +551,16 @@
   function howBtn(name, withName) {
     return howOf(name) ? `<button class="link-btn how-btn" data-act="how" data-name="${esc(name)}">Cómo se hace${withName ? ': ' + esc(name) : ''}</button>` : '';
   }
+  // Foto que no carga (sin conexión): se oculta. Con captura, porque «error» no burbujea; la CSP no deja usar onerror="…".
+  document.addEventListener('error', (ev) => {
+    const f = ev.target.closest && ev.target.closest('.how-ph figure');
+    if (f) f.classList.add('off');
+  }, true);
   /** Hoja con las 2 fotos (inicio y final) y los pasos. Las fotos se piden recién al abrirla. */
   function showHow(name) {
     const h = howOf(name);
     if (!h) return;
-    const img = (src, alt) => `<figure><img src="${src}" alt="${alt}" loading="lazy" onerror="this.closest('figure').classList.add('off')"><figcaption>${alt}</figcaption></figure>`;
+    const img = (src, alt) => `<figure><img src="${src}" alt="${alt}" loading="lazy"><figcaption>${alt}</figcaption></figure>`;
     choose(name, `<ol class="how-steps">${h.pasos.map((p) => `<li>${esc(p)}</li>`).join('')}</ol>
       <p class="muted how-off">Sin conexión: las fotos se ven cuando haya internet (y después quedan guardadas).</p>`,
       [{ label: 'Cerrar', value: null }],

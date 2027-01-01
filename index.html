@@ -2,6 +2,9 @@
 <html lang="es-AR">
 <head>
   <meta charset="utf-8">
+  <!-- Qué puede cargar y a dónde puede conectarse la app. Nada de scripts en línea (ni onclick="…" en el HTML).
+       Al cambiar una librería, las fotos o el proyecto de Firebase, actualizarla acá también. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.3/ https://www.gstatic.com/firebasejs/ https://apis.google.com; connect-src 'self' https://*.googleapis.com; frame-src https://rutina-gym-e596f.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data: https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@1932bd844ae839ec2d9bcdc95be43f49636ee0d4/; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#182319" media="(prefers-color-scheme: dark)">
