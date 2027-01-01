@@ -1526,7 +1526,7 @@
         // Regla "2 por 2" del ACSM: subir tras +2 reps sobre lo prescrito en dos sesiones seguidas. Acá, con la capacidad
         // (reps + RIR): 2 reps de más de una vez, o 1 rep de más en dos sesiones con el mismo peso (reps realmente hechas sobre la meta: sube igual, decisión de Bryan 2026-12-05). El RIR cerca del fallo es más fiable.
         if (c > hi && c < hi + 2 && minR <= hi && !(prev && prev.weight === cur.weight && ready(prev))) {
-          return Object.assign(out('consolidar', `llegaste a ${hi} con ${n(c - hi)} de reserva: una vez más antes de subir (regla 2 por 2 del ACSM)`), { plus: true });
+          return Object.assign(out('consolidar', `llegaste a ${hi} con ${n(c - hi)} de reserva`), { plus: true });
         }
         if (c > hi) return Object.assign(out('subir', minR > hi ? passed + (c > minR ? ` con ${n(c - minR)} de reserva` : '')
           : `llegaste a ${hi} con ${n(c - hi)} de reserva`), { fit: fit(c) });
