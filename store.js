@@ -40,7 +40,13 @@
   // Guías ACSM (Guidelines for Exercise Testing and Prescription, 12.ª ed., cap. 5): subir de 2,5 a 5 % del 1RM por vez.
   // Se tolera hasta 10 % porque los discos y las mancuernas no dan saltos más chicos.
   const PROG_MAX_JUMP = 0.1;   // salto de peso máximo (fracción) que se sugiere sin haber pasado la meta
-  const DELOAD_AFTER_WEEKS = 3;   // ACSM: bloques de ~4 semanas (2 a 6 según tolerancia): 3 subiendo y la 4.ª de descarga
+  // Descarga: cuando se nota el cansancio (2+ ejercicios trabados o bajando) tras 3 semanas, y a las 6 aunque no se note.
+  // Consenso Delphi de Bell 2023 (cada 4 a 6 semanas, fija o según respuesta) y Helms, Pyramid 2.0, cap. 3.
+  const DELOAD_AFTER_WEEKS = 3, DELOAD_MAX_WEEKS = 6, DELOAD_TIRED = 2;
+  // Series semanales por músculo: ACSM 2026 (unas 10 para ganar músculo) y Helms, Pyramid 2.0, cap. 2 (10 a 20).
+  const SETS_MIN = 10, SETS_MAX = 20;
+  const VOLUME_WEEKS = 4;         // se promedian las últimas semanas completas, hasta esta cantidad
+  const MAIN_GROUPS = ['Pecho', 'Espalda', 'Hombros', 'B\u00edceps', 'Tr\u00edceps', 'Cu\u00e1driceps', 'Isquiotibiales', 'Gl\u00fateos', 'Pantorrillas'];
 
   /* ---------- umbrales de las métricas de Progreso (ajustables) ---------- */
   /** El 1RM estimado solo se calcula con series de hasta estas repeticiones. */
@@ -1526,7 +1532,7 @@
         // Regla "2 por 2" del ACSM: subir tras +2 reps sobre lo prescrito en dos sesiones seguidas. Acá, con la capacidad
         // (reps + RIR): 2 reps de más de una vez, o 1 rep de más en dos sesiones con el mismo peso (reps realmente hechas sobre la meta: sube igual, decisión de Bryan 2026-12-05). El RIR cerca del fallo es más fiable.
         if (c > hi && c < hi + 2 && minR <= hi && !(prev && prev.weight === cur.weight && ready(prev))) {
-          return Object.assign(out('consolidar', `llegaste a ${hi} con ${n(c - hi)} de reserva: una vez más antes de subir (regla 2 por 2 del ACSM)`), { plus: true });
+          return Object.assign(out('consolidar', `llegaste a ${hi} con ${n(c - hi)} de reserva`), { plus: true });
         }
         if (c > hi) return Object.assign(out('subir', minR > hi ? passed + (c > minR ? ` con ${n(c - minR)} de reserva` : '')
           : `llegaste a ${hi} con ${n(c - hi)} de reserva`), { fit: fit(c) });
@@ -1549,16 +1555,20 @@
     return r;
   }
 
-  /** Descanso entre series sugerido según las reps de la tarjeta (ACSM, tabla 5.7), o null. */
+  /** Descanso entre series sugerido según las reps de la tarjeta (ACSM, tabla 5.7; nunca menos de 90 s: Helms, cap. 5), o null. */
   function restSuggest(repsText) {
     const r = repRange(String(repsText ?? '').trim(), null);
     const hi = r ? r[1] : null;
     if (!(hi > 0)) return null;
-    return hi <= 6 ? '2 a 5 min' : hi >= 15 ? '30 s a 1 min' : '90 s a 3 min';
+    return hi <= 6 ? '2 a 5 min' : hi >= 15 ? '90 s a 2 min' : '90 s a 3 min';
   }
 
-  /** ¿Toca una descarga? Semanas seguidas entrenadas sin una sesión de descarga (ACSM: bloques de ~4 semanas).
-   *  { weeks } si hay DELOAD_AFTER_WEEKS o más, si no null. Una semana sin sesiones corta la cuenta. */
+  /** Ejercicios que vienen trabados o bajando. */
+  const stuckExercises = () => exerciseNames().filter(({ key }) => ['estancado', 'retroceso'].includes((progressionOf(key) || {}).verdict));
+
+  /** ¿Toca una descarga? Semanas seguidas entrenadas sin una sesión de descarga.
+   *  { weeks, tired } con cansancio desde DELOAD_AFTER_WEEKS o siempre desde DELOAD_MAX_WEEKS; si no, null.
+   *  Una semana sin sesiones corta la cuenta. */
   function deloadDue() {
     const weeks = new Map();   // lunes de la semana → ¿hubo una sesión de descarga?
     sortedSessions().filter((s) => s.finished && !s.extra).forEach((s) => {
@@ -1572,7 +1582,60 @@
     let w = weekStart(todayStr()), n = 0;
     if (!weeks.has(w)) w = prevWeek(w);   // esta semana todavía sin entrenar: se mira desde la anterior
     while (weeks.has(w) && !weeks.get(w)) { n++; w = prevWeek(w); }
-    return n >= DELOAD_AFTER_WEEKS ? { weeks: n } : null;
+    if (n < DELOAD_AFTER_WEEKS) return null;
+    const tired = stuckExercises().length;
+    return n >= DELOAD_MAX_WEEKS || tired >= DELOAD_TIRED ? { weeks: n, tired } : null;
+  }
+
+  /** Grupos que trabaja un ejercicio: Map grupo → 1 (principal) o SECONDARY_MUSCLE_FACTOR. Dorsales y Espalda media van juntos. */
+  function groupsOf(mu) {
+    const w = new Map(), g = (m) => DAY_GROUP[m] || m;
+    if (mu) { mu.secondary.forEach((m) => w.set(g(m), SECONDARY_MUSCLE_FACTOR)); mu.primary.forEach((m) => w.set(g(m), 1)); }
+    return w;
+  }
+
+  /** Series semanales promedio por grupo en las últimas semanas completas (sin la actual, las de descarga ni las de otra rutina).
+   *  { perWeek, days, skipping, groups: [{ group, sets, days, status: 'low'|'ok'|'high', stuck }] } o null si hay menos de 2.
+   *  Solo los grupos grandes que la rutina trabaja como principales. skipping = faltan días: eso va antes que sumar series. */
+  function volumeCheck() {
+    const first = new Date(), p = (x) => String(x).padStart(2, '0');
+    first.setDate(first.getDate() - 7 * VOLUME_WEEKS);
+    const from = weekStart(`${first.getFullYear()}-${p(first.getMonth() + 1)}-${p(first.getDate())}`), cur = weekStart(todayStr());
+    const weeks = new Map();
+    sortedSessions().filter((s) => s.finished && s.date >= from && s.date < cur).forEach((s) => {
+      const k = weekStart(s.date);
+      weeks.set(k, [...(weeks.get(k) || []), s]);
+    });
+    const other = (s) => s.routineId && state.routine.id && s.routineId !== state.routine.id;
+    const list = [...weeks.values()].filter((w) => !w.some((s) => s.deload || other(s)));
+    if (list.length < 2) return null;
+    const of = muscleFinder(), tot = new Map(), days = new Map();
+    list.flat().forEach((s) => {
+      const today = new Set();
+      s.exercises.forEach((ex) => {
+        const n = ex.sets.filter((st) => st.done).length;
+        if (n) groupsOf(of(ex)).forEach((f, g) => { tot.set(g, (tot.get(g) || 0) + n * f); if (f === 1) today.add(g); });
+      });
+      today.forEach((g) => days.set(g, (days.get(g) || 0) + 1));
+    });
+    const mains = (ex) => [...groupsOf(of(ex))].filter(([, f]) => f === 1).map(([g]) => g);
+    const planned = new Set(state.routine.days.flatMap((d) => d.exercises.flatMap(mains)));
+    const stuck = new Set(stuckExercises().flatMap(mains));
+    const perWeek = list.flat().filter((s) => !s.extra).length / list.length, nDays = state.routine.days.length;
+    return { perWeek: Math.round(perWeek), days: nDays, skipping: perWeek < nDays * 0.75,
+             groups: MAIN_GROUPS.filter((g) => planned.has(g)).map((g) => {
+               const sets = Math.round((tot.get(g) || 0) / list.length);
+               return { group: g, sets, days: Math.round((days.get(g) || 0) / list.length), stuck: stuck.has(g),
+                        status: sets < SETS_MIN ? 'low' : sets > SETS_MAX ? 'high' : 'ok' };
+             }) };
+  }
+
+  /** Para un ejercicio trabado: 'low' (le faltan series a su músculo), 'high' (le sobran) o 'ok'. */
+  function volumeStatus(ex) {
+    const v = volumeCheck();
+    if (!v || v.skipping || deloadDue()) return 'ok';   // si toca descarga, primero eso: no se suman series cansado
+    const mine = groupsOf(muscleFinder()(ex)), g = v.groups.filter((x) => mine.get(x.group) === 1);
+    return (g.find((x) => x.status !== 'ok') || { status: 'ok' }).status;
   }
 
   /** Lunes (YYYY-MM-DD) de la semana de una fecha. */
@@ -2228,7 +2291,7 @@
     e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, muscleFinder, dayMuscles, DAY_THIRD_MIN, DAY_FULL_MIN, sessionMinutes,
     mergeRemoteExtras, bodyweightSeries, bodyweightAt, bodyweightTrend, weightVsStrength, setBodyweight, deleteBodyweight, normBodyweights, setSessionExtra, setSessionDeload, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
     isDropExercise, blankDrop, setVolume, groupRuns, setIdx, setAt, roundDone, routeState, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
-    bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, bigJump, restSuggest, deloadDue, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
+    bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, bigJump, restSuggest, deloadDue, volumeCheck, volumeStatus, SETS_MIN, SETS_MAX, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,
