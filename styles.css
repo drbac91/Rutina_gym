@@ -674,6 +674,8 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .6; }
 .ssinputs .tot { grid-column: 1; }
 .swap-box { scroll-margin-top: calc(env(safe-area-inset-top) + 80px); }   /* que la barra de avance no tape el título */
 .swap-t { margin: 0; font-weight: 600; }
+.swap-p { margin: 0; }
+.swap-box .chips .muted { align-self: center; }
 .swap-alts { display: flex; flex-direction: column; gap: 6px; }   /* en grid, Safari calculaba mal el alto de los nombres de 2 líneas */
 .swap-alts span { flex: 1; min-width: 0; }
 .swap-alts button { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 8px 12px; text-align: left; }
