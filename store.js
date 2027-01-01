@@ -1037,6 +1037,7 @@
       id: uid(), created: Date.now(), date: todayStr(),
       dayId: day.id, dayName: day.name,
       ...(state.routine.id ? { routineId: state.routine.id } : {}),   // mismo orden que normSession
+      ...(deloadWeek() ? { deload: true } : {}),   // la descarga dura toda la semana; se puede desmarcar
       finished: false,
       exercises: day.exercises.map((ex, idx) => {
         const last = lastEntry(ex.name, null, day.id);
@@ -1472,17 +1473,17 @@
    *  esfuerzo alto: posible fatiga).
    *  Compara drop set solo con drop set y normal con normal; sin `drop`, el tipo de la última sesión. */
   function progressionOf(key, drop) {
-    let hist = [];
+    let hist = [], lastDate = '';   // lastDate: la última vez que lo hizo, con o sin drop, también en descarga
     sortedSessions().forEach((s) => {
-      if (!s.finished || s.deload) return;   // la descarga no se compara: es liviana a propósito
+      if (!s.finished) return;
       const ex = s.exercises.find((e) => exKey(e.name) === key);
       const w = ex && workSets(ex);
-      if (w) hist.push(Object.assign(w, { date: s.date, target: ex.target.reps, sets: ex.target.sets || ex.sets.length, drop: ex.drop,
+      if (w) lastDate = s.date;
+      if (w && !s.deload) hist.push(Object.assign(w, { date: s.date, target: ex.target.reps, sets: ex.target.sets || ex.sets.length, drop: ex.drop,
                                           all: ex.sets.filter((st) => st.done) }));
     });
     if (!hist.length) return null;
     const kind = drop ?? hist[hist.length - 1].drop;
-    const lastDate = hist[hist.length - 1].date;      // la última vez que lo hizo, con o sin drop
     hist = hist.filter((x) => x.drop === kind);
     if (!hist.length) return null;
     const cur = hist[hist.length - 1];
@@ -1493,9 +1494,9 @@
     // Cuenta la última vez que lo hizo de cualquier forma: si la rutina pasó de drop set a series normales
     // (o al revés), las sesiones del otro tipo no se comparan, pero tampoco es un parate.
     if (lastDate <= daysAgoStr(PROG_BREAK_DAYS) && range) {
-      const days = Math.round((Date.parse(todayStr()) - Date.parse(cur.date)) / 864e5);
+      const days = Math.round((Date.parse(todayStr()) - Date.parse(lastDate)) / 864e5);
       return { verdict: 'volver', weight: cur.weight, range, sets, reps: cur.reps, sessions: 0, days, effort: true,
-               back: cur.date < daysAgoStr(PROG_MAX_DAYS) ? PROG_BACK_LONG : PROG_BACK, why: `hace ${days} días que no lo hacés` };
+               back: lastDate < daysAgoStr(PROG_MAX_DAYS) ? PROG_BACK_LONG : PROG_BACK, why: `hace ${days} días que no lo hacés` };
     }
     // Si el profe cambió el plan (series o reps), las sesiones con el plan viejo no se comparan (idea de openGym).
     let i = hist.length - 1;
@@ -1563,8 +1564,17 @@
     return hi <= 6 ? '2 a 5 min' : hi >= 15 ? '90 s a 2 min' : '90 s a 3 min';
   }
 
-  /** Ejercicios que vienen trabados o bajando. */
-  const stuckExercises = () => exerciseNames().filter(({ key }) => ['estancado', 'retroceso'].includes((progressionOf(key) || {}).verdict));
+  /** Ejercicios de la rutina actual que vienen trabados o bajando. */
+  function stuckExercises() {
+    const mine = new Set(state.routine.days.flatMap((d) => d.exercises.map((e) => exKey(e.name))));
+    return exerciseNames().filter(({ key }) => mine.has(key) && ['estancado', 'retroceso'].includes((progressionOf(key) || {}).verdict));
+  }
+
+  /** ¿Ya hubo una sesión de descarga esta semana? */
+  function deloadWeek() {
+    const cur = weekStart(todayStr());
+    return sortedSessions().some((s) => s.finished && s.deload && weekStart(s.date) === cur);
+  }
 
   /** ¿Toca una descarga? Semanas seguidas entrenadas sin una sesión de descarga.
    *  { weeks, tired } con cansancio desde DELOAD_AFTER_WEEKS o siempre desde DELOAD_MAX_WEEKS; si no, null.
@@ -1631,9 +1641,15 @@
   }
 
   /** Para un ejercicio trabado: 'low' (le faltan series a su músculo), 'high' (le sobran) o 'ok'. */
+  let volMemo = null;   // una sola cuenta por dibujo de pantalla: se borra al terminar la tarea en curso
   function volumeStatus(ex) {
-    const v = volumeCheck();
-    if (!v || v.skipping || deloadDue()) return 'ok';   // si toca descarga, primero eso: no se suman series cansado
+    if (!volMemo) {
+      const v = volumeCheck();
+      volMemo = { v: v && !v.skipping && !deloadWeek() && !deloadDue() ? v : null };   // con descarga no se suman series
+      Promise.resolve().then(() => { volMemo = null; });
+    }
+    const { v } = volMemo;
+    if (!v) return 'ok';
     const mine = groupsOf(muscleFinder()(ex)), g = v.groups.filter((x) => mine.get(x.group) === 1);
     return (g.find((x) => x.status !== 'ok') || { status: 'ok' }).status;
   }
@@ -2291,7 +2307,7 @@
     e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, muscleFinder, dayMuscles, DAY_THIRD_MIN, DAY_FULL_MIN, sessionMinutes,
     mergeRemoteExtras, bodyweightSeries, bodyweightAt, bodyweightTrend, weightVsStrength, setBodyweight, deleteBodyweight, normBodyweights, setSessionExtra, setSessionDeload, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
     isDropExercise, blankDrop, setVolume, groupRuns, setIdx, setAt, roundDone, routeState, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
-    bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, bigJump, restSuggest, deloadDue, volumeCheck, volumeStatus, SETS_MIN, SETS_MAX, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
+    bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, bigJump, restSuggest, deloadDue, deloadWeek, volumeCheck, volumeStatus, SETS_MIN, SETS_MAX, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,

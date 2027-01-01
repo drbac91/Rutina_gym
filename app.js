@@ -432,7 +432,7 @@
    *  ya hizo: `list` trae la meta serie por serie (la floja sube, las otras se sostienen). */
   function progGoal(ex, p, deload) {
     // Descarga: mismo peso, una serie menos y 2 reps menos (cerca de la mitad del volumen; Helms, Pyramid 2.0, cap. 3).
-    if (deload && !p.drop && p.verdict !== 'volver') return { w: p.weight, reps: Math.max(1, Math.min(...p.reps) - 2), sets: Math.max(1, p.sets - 1), deload: true };
+    if (deload && !p.drop && p.verdict !== 'volver') return { w: p.weight, reps: Math.max(1, Math.min(...p.reps) - 2), sets: Math.max(1, ((ex.target && ex.target.sets) || p.sets) - 1), deload: true };
     const g = goalFor(ex, p);
     if (g && !p.drop && g.w === p.weight) g.list = Array.from({ length: p.sets }, (_, j) => Math.max(g.reps, p.reps[j] || 0));
     return g;
@@ -528,7 +528,7 @@
     if (s.finished || !S.opt('warmup')) return '';
     const mode = loadMode(ex);
     if (mode === 'bar' && ex.bar == null) return '';   // sin barra elegida no se puede armar
-    const p = S.progressionOf(S.exKey(ex.name), !!ex.drop), g = p && progGoal(ex, p);
+    const p = S.progressionOf(S.exKey(ex.name), !!ex.drop), g = p && progGoal(ex, p, s.deload);
     const work = g && p.verdict === 'volver' ? g.w : Math.max(g ? g.w : 0, ...ex.sets.map((st) => st.weight || 0));
     const ramp = S.warmupRamp(work, mode, ex.bar, unit() === 'lb' ? 5 : 2.5, S.discsOf(ex.name));
     if (!ramp.length) return '';
@@ -1379,7 +1379,7 @@
     if (!v) return '';
     const low = v.groups.filter((g) => g.status === 'low').sort((a, b) => a.sets - b.sets);
     const high = v.groups.filter((g) => g.status === 'high' && g.stuck);   // muchas series solo molesta si no avanza
-    const lines = S.deloadDue() ? ['Primero hacé la semana de descarga.'] : v.skipping ? [`Hacés ${v.perWeek} de ${v.days} días por semana. Completalos antes de sumar series.`]
+    const lines = S.deloadWeek() || S.deloadDue() ? ['Primero hacé la semana de descarga.'] : v.skipping ? [`Hacés ${v.perWeek} de ${v.days} días por semana. Completalos antes de sumar series.`]
       : [...high.map((g) => `<b>${esc(g.group)}:</b> ${g.sets} series y trabado. Sacá 2.`),
         ...low.map((g) => `<b>${esc(g.group)}:</b> ${g.sets} series. Sumá ${Math.min(2, S.SETS_MIN - g.sets)}${g.days < 2 ? ' en otro día' : ''}.`)].slice(0, 3);
     return lines.length ? `<div class="card"><h2>Para ajustar</h2>${lines.map((l) => `<div class="hist-ex">${l}</div>`).join('')}</div>` : '';
@@ -2556,7 +2556,8 @@ Si entendiste, pedime la rutina.`;
         const s = c.s, ex = s.exercises[+btn.dataset.i];
         const p = S.progressionOf(S.exKey(ex.name), !!ex.drop), g = p && progGoal(ex, p, s.deload);
         if (!g) break;
-        const before = JSON.stringify(ex.sets), mode = loadMode(ex), step = unit() === 'lb' ? 5 : 2.5;
+        const run = S.groupRuns(s.exercises).find((r) => r.includes(s.exercises.indexOf(ex))).map((k) => s.exercises[k]);
+        const before = run.map((e) => JSON.stringify(e.sets)), mode = loadMode(ex), step = unit() === 'lb' ? 5 : 2.5;
         const val = (w) => (mode === 'bar' ? Math.round(((w - ex.bar) / 2) * 100) / 100 : mode === 'bricks' ? Math.round(w / S.BRICK_KG) : w);
         ex.sets.forEach((st, j) => {
           if (st.done) return;
@@ -2565,12 +2566,12 @@ Si entendiste, pedime la rutina.`;
             setWeight(st, ex, 'd' + LOAD_KEY[mode], val(p.drop.weight + (p.verdict === 'subir' && !g.micro ? step : 0))); st.drop.reps = p.drop.reps;
           }
         });
-        // Descarga: saca la serie de más si no está hecha (en superserie no: las vueltas van juntas).
-        if (g.deload && !ex.group) while (ex.sets.length > g.sets && !ex.sets[ex.sets.length - 1].done) ex.sets.pop();
+        // Descarga: saca la serie de más si no está hecha; en superserie, la vuelta completa.
+        if (g.deload) run.forEach((e) => { while (e.sets.length > g.sets && !e.sets[e.sets.length - 1].done) e.sets.pop(); });
         S.commit(); render(); flash(...setRows(btn.dataset.i));
         toast('Cargado en las series sin ✓', { label: 'Deshacer', fn: () => {
           if (currentSession() !== s) { toast('Ya no se puede deshacer'); return; }
-          ex.sets = JSON.parse(before); S.commit(); render();
+          run.forEach((e, k) => { e.sets = JSON.parse(before[k]); }); S.commit(); render();
         } });
         break;
       }
