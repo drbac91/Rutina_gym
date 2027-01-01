@@ -612,7 +612,7 @@
     const rows = [];
     for (let j = 0; j < nSets; j++) {
       const lines = idxs.map((i) => {
-        const st = s.exercises[i].sets[j];
+        const st = S.setAt(exs, s.exercises[i], j);
         if (!st) return '';
         return `
           <div class="ssline" data-ex="${i}">
@@ -625,7 +625,7 @@
             </div>
           </div>`;
       }).join('');
-      const done = exs.every((e) => e.sets[j] && e.sets[j].done);
+      const done = S.roundDone(exs, j);
       rows.push(`
         <div class="setw" data-set="${j}">
           <div class="ssset ${done ? 'done' : ''}">
@@ -929,7 +929,7 @@
       const card = cards[k];
       if (!card) return;
       paintStop(card, p, stops.length >= 3 && stops.length <= 7);
-      const sets = p.idxs.map((i) => s.exercises[i].sets[p.pending]).filter(Boolean);
+      const sets = p.idxs.map((i, _, l) => S.setAt(l.map((x) => s.exercises[x]), s.exercises[i], p.pending)).filter(Boolean);
       const show = p.late && sets.every(setValid);
       let box = card.querySelector('.late');
       if (!show) { if (box) box.remove(); return; }
@@ -948,7 +948,7 @@
     card.classList.toggle('done', all);
     if (all) { const next = card.parentElement.querySelector('.ex:not(.done)'); if (next && next.classList.contains('min')) { next.classList.remove('min'); next.classList.add('opened'); next.querySelector('.fold').setAttribute('aria-expanded', 'true'); } }   // se abre el que sigue
     card.querySelectorAll('.setw').forEach((w, j) => {
-      const done = exs.every((e) => e.sets[j] && e.sets[j].done);
+      const done = S.roundDone(exs, j);
       const row = w.querySelector('.set, .ssset');
       if (row) {
         row.classList.toggle('done', done);
@@ -2346,8 +2346,8 @@ Si entendiste, pedime la rutina.`;
     const g = card && card.dataset.group;
     const idxs = card ? (g ? g.split(',').map(Number) : [+card.dataset.ex]) : [];
     const ex = s && exEl ? s.exercises[+exEl.dataset.ex] : null;
-    const st = ex && row ? ex.sets[+row.dataset.set] : null;
     const exs = s ? idxs.map((i) => s.exercises[i]) : [];
+    const st = ex && row ? S.setAt(exs, ex, +row.dataset.set) : null;
     return { s, card, row, ex, st, j: row ? +row.dataset.set : -1, idxs, exs };
   }
 
@@ -2372,13 +2372,14 @@ Si entendiste, pedime la rutina.`;
   function propagate(el, c, f, oldV, newV, rec) {
     if (newV == null || Number.isNaN(newV) || sameVal(oldV, newV)) return;
     const exEl = el.closest('[data-ex]');
-    for (let k = c.j + 1; k < c.ex.sets.length; k++) {
+    const own = S.setIdx(c.exs, c.ex, c.j);   // su serie; en una superserie puede no coincidir con la vuelta
+    for (let k = own + 1; k < c.ex.sets.length; k++) {
       const st2 = c.ex.sets[k];
       if (st2.done) continue;
       if (!sameVal(fieldVal(st2, c.ex, f), oldV)) break;
       if (!rec.some((r) => r.st === st2 && r.f === f)) rec.push({ st: st2, f, v: fieldVal(st2, c.ex, f) });
       setField(st2, c.ex, f, newV);
-      const w = c.card && c.card.querySelector(`.setw[data-set="${k}"]`);
+      const w = c.card && c.card.querySelector(`.setw[data-set="${k + c.j - own}"]`);
       const scope = w && ((exEl && w.querySelector(`[data-ex="${exEl.dataset.ex}"]`)) || w);
       const inp = scope && scope.querySelector(`input[data-f="${f}"]`);
       if (inp && inp !== document.activeElement) {
@@ -2571,7 +2572,7 @@ Si entendiste, pedime la rutina.`;
         if (Date.now() - lastLate < 800) break;
         lastLate = Date.now();
         const { s, exs, card } = c, j = +btn.dataset.j;
-        const sts = exs.map((e) => e.sets[j]).filter(Boolean);
+        const sts = exs.map((e) => S.setAt(exs, e, j)).filter(Boolean);
         const before = sts.map((x) => x.done);   // en una superserie puede haber un ✓ de antes
         card.querySelector(`.setw[data-set="${j}"] .chk`).click();
         if (sts.every((x) => x.done)) toast(`Serie ${j + 1} anotada`, { label: 'Deshacer', fn: () => {
@@ -2582,11 +2583,11 @@ Si entendiste, pedime la rutina.`;
       }
       case 'toggle-set': {
         // Una serie (o la serie completa de una superserie): todos los ejercicios del grupo a la vez.
-        const sts = c.exs.map((e) => e.sets[c.j]).filter(Boolean);
+        const sts = c.exs.map((e) => S.setAt(c.exs, e, c.j)).filter(Boolean);
         const turnOn = !sts.every((x) => x.done);
         if (turnOn && c.exs.some((e) => e.usesBar && e.bar == null)) { needBar(c.card); break; }
         if (turnOn && !sts.every(setValid)) { needReps(c.row); break; }
-        if (turnOn && !okToMark(c.exs.flatMap((e) => (e.sets[c.j] ? warnings(c.s, e, [e.sets[c.j]]) : [])))) break;
+        if (turnOn && !okToMark(c.exs.flatMap((e) => { const st = S.setAt(c.exs, e, c.j); return st ? warnings(c.s, e, [st]) : []; }))) break;
         sts.forEach((x) => { x.done = turnOn; });
         c.exs.forEach(syncEx); S.commit(); refreshCard(c.card, c.exs);
         if (turnOn) restMark(c.s);
@@ -2599,13 +2600,14 @@ Si entendiste, pedime la rutina.`;
       }
       case 'del-set': {
         const { s, exs, j } = c;
-        const removed = exs.map((e) => e.sets.splice(j, 1)[0]);   // undefined si ese ejercicio tenía menos series
+        const at = exs.map((e) => S.setIdx(exs, e, j));
+        const removed = exs.map((e, i) => (at[i] < 0 ? undefined : e.sets.splice(at[i], 1)[0]));   // undefined si ese ejercicio tenía menos series
         ui.keep = s.id + ':' + c.card.dataset.ex;
         exs.forEach(syncEx); S.commit(); render();
         toast('Serie borrada', { label: 'Deshacer', fn: () => {
           // Solo si sigue siendo la sesión visible (no se terminó ni la reemplazó una versión de la nube).
           if (currentSession() !== s) { toast('Ya no se puede deshacer'); return; }
-          exs.forEach((e, i) => { if (removed[i]) e.sets.splice(Math.min(j, e.sets.length), 0, removed[i]); syncEx(e); });
+          exs.forEach((e, i) => { if (removed[i]) e.sets.splice(Math.min(at[i], e.sets.length), 0, removed[i]); syncEx(e); });
           S.commit(); render();
         } });
         break;
