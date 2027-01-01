@@ -223,7 +223,7 @@
       const exs = idxs.map((i) => list[i]), total = Math.max(0, ...exs.map((e) => e.sets.length));
       let done = 0, pending = -1;
       for (let j = 0; j < total; j++) {
-        if (exs.every((e) => !e.sets[j] || e.sets[j].done)) done++;
+        if (roundDone(exs, j)) done++;
         else if (pending < 0) pending = j;
       }
       return { i: idxs[0], idxs, done, total, pending, touched: exs.some((e) => e.sets.some((st) => st.done)) };
@@ -237,6 +237,12 @@
     });
     return stops;
   }
+
+  /** Serie de `e` en la vuelta j de su superserie. Si tiene menos series que las demás (entró a mitad de
+   *  camino), las suyas son las ÚLTIMAS vueltas: las primeras ya se hicieron con otro. */
+  const setIdx = (exs, e, j) => j + e.sets.length - Math.max(...exs.map((x) => x.sets.length));
+  const setAt = (exs, e, j) => e.sets[setIdx(exs, e, j)];
+  const roundDone = (exs, j) => exs.every((e) => { const st = setAt(exs, e, j); return !st || st.done; });
 
   function groupRuns(list) {
     const runs = [];
@@ -1067,8 +1073,9 @@
   }
 
   /** Cambia un ejercicio de la sesión en curso por otro, SOLO en esta sesión (la rutina no se toca).
-   *  Las series ya hechas quedan en el original; el nuevo va después con las que faltan (fuera de la
-   *  superserie) y arranca con lo de su última vez. Devuelve el índice del nuevo o -1. */
+   *  Las series ya hechas quedan en el original; el nuevo va después con las que faltan y arranca con lo
+   *  de su última vez. En una superserie el nuevo toma el lugar del original, que pasa aparte, antes de ella.
+   *  Devuelve el índice del nuevo o -1. */
   function swapExercise(session, idx, name) {
     const ex = session && session.exercises[idx];
     name = String(name || '').trim().slice(0, 200);
@@ -1080,7 +1087,7 @@
     const usesBar = last ? last.bar != null : !!(re && re.usesBar);
     const usesBricks = !usesBar && (last ? last.sets.some((st) => st.bricks != null) : !!(re && re.usesBricks));
     const reps = ex.target.reps;
-    const nx = { name, done: false, drop: ex.drop, group: done.length ? '' : ex.group, usesBar, usesBricks,
+    const nx = { name, done: false, drop: ex.drop, group: ex.group, usesBar, usesBricks,
                  bar: usesBar && last ? last.bar : null,   // mismo orden que normSession
                  target: { sets: nSets, reps, weight: null },
                  sets: buildSets({ usesBar, usesBricks, reps, targetWeight: null }, last, nSets, ex.drop) };
@@ -1089,7 +1096,9 @@
     if (!muscleMap().has(exKey(name))) withOptional(nx, 'muscles', normMuscles(suggestMuscles(name)));
     if (done.length) {
       ex.sets = done; ex.done = true;
-      session.exercises.splice(idx + 1, 0, nx);
+      const first = groupRuns(session.exercises).find((r) => r.includes(idx))[0];
+      session.exercises[idx] = nx;
+      session.exercises.splice(first, 0, Object.assign(ex, { group: '' }));
     } else session.exercises[idx] = nx;
     commit();
     return done.length ? idx + 1 : idx;
@@ -2218,7 +2227,7 @@
     BARS, BRICK_KG, MUSCLES, LEGACY_MUSCLES, BACK_MUSCLES, E1RM_MAX_REPS, SECONDARY_MUSCLE_FACTOR, EFFECTIVE_RIR_MAX,
     e1rm, e1rmSeries, records, sessionPRs, repRange, progressionOf, extrasOf, stillSkipped, PROG_STALL_SESSIONS, weekStart, weeklyStats, weekReport, muscleSets, muscleFinder, dayMuscles, DAY_THIRD_MIN, DAY_FULL_MIN, sessionMinutes,
     mergeRemoteExtras, bodyweightSeries, bodyweightAt, bodyweightTrend, weightVsStrength, setBodyweight, deleteBodyweight, normBodyweights, setSessionExtra, setSessionDeload, pendingFor, skipPatterns, setSetRir, setExRpe, normMuscles,
-    isDropExercise, blankDrop, setVolume, groupRuns, routeState, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
+    isDropExercise, blankDrop, setVolume, groupRuns, setIdx, setAt, roundDone, routeState, toggleSuperset, barTotal, sideOf, setSessionBar, barsUsed,
     bricksTotal, bricksOf, warmupRamp, discsOf, DISCS, PROG_MAX_JUMP, bigJump, restSuggest, deloadDue, getExerciseComment, setExerciseComment, sessionVolume, dayVolumes, dayStats, cycles,
     lastEntry, startSession, finishSession, deleteSession, reinsertSession,
     exerciseNames, progress,
