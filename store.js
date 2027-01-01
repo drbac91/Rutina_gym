@@ -1058,6 +1058,16 @@
     return session;
   }
 
+  /** Map id de la tabla de fotos -> nombre que ya usa la persona. */
+  function ownNames(idOf) {
+    const mine = new Map();
+    [...exerciseNames(), ...state.routine.days.flatMap((d) => d.exercises)].forEach(({ name }) => {
+      const id = idOf(name);
+      if (id && !mine.has(id)) mine.set(id, name);
+    });
+    return mine;
+  }
+
   /** Ejercicios del mismo músculo principal para cambiar el de la sesión: [{ name, eq }], el más parecido primero.
    *  Sale de la tabla revisada (fotos.js). Si la persona ya usa uno, va con SU nombre: así sigue el mismo historial. */
   function alternatives(session, idx) {
@@ -1067,16 +1077,51 @@
     const cur = Fotos.ALTS.find((a) => a.id === idOf(ex.name)), mus = muscleFinder()(ex);
     const prim = (mus ? mus.primary : cur ? [cur.muscle] : []).flatMap((m) => (m === 'Espalda' ? BACK_MUSCLES : [m]));
     const today = new Set(session.exercises.map((e) => idOf(e.name)));
-    const mine = new Map();
-    [...exerciseNames(), ...state.routine.days.flatMap((d) => d.exercises)].forEach(({ name }) => {
-      const id = idOf(name);
-      if (id && !mine.has(id)) mine.set(id, name);
-    });
+    const mine = ownNames(idOf);
     // Primero el mismo tipo de movimiento, después los que ya usa y, a igualdad, los de otro equipo (la máquina está ocupada).
     const score = (a) => (cur && a.comp === cur.comp ? 4 : 0) + (mine.has(a.id) ? 2 : 0) + (cur && a.eq !== cur.eq ? 1 : 0);
     return Fotos.ALTS.filter((a) => prim.includes(a.muscle) && !today.has(a.id))
       .sort((a, b) => prim.indexOf(a.muscle) - prim.indexOf(b.muscle) || score(b) - score(a))
       .map((a) => ({ name: mine.get(a.id) || a.name, eq: a.eq }));
+  }
+
+  /* Reemplazos cuando un ejercicio molesta, del más parecido al más suave. Base: Somerset y Pope, "Rock Solid Resilience"
+     (2026), cap. 8, escaleras 8.1 a 8.5 y 8.7. Lo que no está en esas figuras (fondos, aperturas, jalones, remo con barra,
+     prensa, estocadas) sigue los mismos principios del capítulo. */
+  const REMOS = ['Dumbbell_Incline_Row', 'One-Arm_Dumbbell_Row'];
+  const PAIN = [
+    { zone: 'Hombro', from: ['Barbell_Bench_Press_-_Medium_Grip', 'Barbell_Incline_Bench_Press_-_Medium_Grip', 'Decline_Barbell_Bench_Press', 'Close-Grip_Barbell_Bench_Press'],
+      to: ['Close-Grip_Barbell_Bench_Press', 'Dumbbell_Floor_Press', 'Barbell_Incline_Bench_Press_-_Medium_Grip', 'Dumbbell_Bench_Press', 'Pushups', ...REMOS] },
+    { zone: 'Hombro', from: ['Dumbbell_Bench_Press', 'Incline_Dumbbell_Press', 'Machine_Bench_Press', 'Dumbbell_Flyes', 'Incline_Dumbbell_Flyes', 'Butterfly', 'Cable_Crossover',
+      'Dips_-_Triceps_Version', 'Bench_Dips', 'Dumbbell_Floor_Press', 'Pushups'],
+      to: ['Dumbbell_Floor_Press', 'Pushups', ...REMOS] },
+    { zone: 'Hombro', from: ['Barbell_Shoulder_Press', 'Arnold_Dumbbell_Press', 'Machine_Shoulder_Military_Press', 'Dumbbell_Shoulder_Press'],
+      to: ['Dumbbell_Shoulder_Press', 'Incline_Dumbbell_Press', ...REMOS] },
+    { zone: 'Hombro', from: ['Pullups', 'Chin-Up', 'V-Bar_Pullup'],
+      to: ['Chin-Up', 'V-Bar_Pullup', 'Close-Grip_Front_Lat_Pulldown', 'Inverted_Row', 'Seated_Cable_Rows'] },
+    { zone: 'Hombro', from: ['Wide-Grip_Lat_Pulldown', 'Wide-Grip_Pulldown_Behind_The_Neck', 'Close-Grip_Front_Lat_Pulldown'],
+      to: ['Close-Grip_Front_Lat_Pulldown', 'Seated_Cable_Rows', 'Inverted_Row'] },
+    { zone: 'Espalda baja', from: ['Barbell_Deadlift', 'Romanian_Deadlift', 'Good_Morning', 'One-Arm_Kettlebell_Swings', 'Sumo_Deadlift', 'Trap_Bar_Deadlift', 'Kettlebell_One-Legged_Deadlift'],
+      to: ['Sumo_Deadlift', 'Trap_Bar_Deadlift', 'Barbell_Hip_Thrust', 'Kettlebell_One-Legged_Deadlift'] },
+    { zone: 'Espalda baja', from: ['Barbell_Full_Squat', 'Smith_Machine_Squat', 'Hack_Squat', 'Barbell_Squat_To_A_Bench', 'Front_Barbell_Squat', 'Goblet_Squat'],
+      to: ['Front_Barbell_Squat', 'Goblet_Squat', 'Split_Squat_with_Dumbbells', 'Dumbbell_Step_Ups', 'Barbell_Hip_Thrust'] },
+    { zone: 'Espalda baja', from: ['Bent_Over_Barbell_Row', 'Reverse_Grip_Bent-Over_Rows'], to: [...REMOS, 'Lying_T-Bar_Row'] },
+    { zone: 'Rodilla', from: ['Barbell_Full_Squat', 'Front_Barbell_Squat', 'Smith_Machine_Squat', 'Hack_Squat', 'Goblet_Squat', 'Plie_Dumbbell_Squat', 'Split_Squat_with_Dumbbells',
+      'Dumbbell_Lunges', 'Bodyweight_Walking_Lunge', 'Dumbbell_Step_Ups', 'Leg_Press', 'Leg_Extensions', 'Barbell_Squat_To_A_Bench'],
+      to: ['Barbell_Squat_To_A_Bench', 'Romanian_Deadlift', 'Barbell_Deadlift', 'Good_Morning'] }
+  ];
+
+  /** Si un ejercicio molesta: [{ zone, alts: [{ name, eq }] }], solo las zonas que corresponden a ese ejercicio.
+   *  Empieza en el escalón siguiente al actual y saltea lo que ya está en la sesión. No se guarda nada. */
+  function painAlternatives(session, idx) {
+    const ex = session && session.exercises[idx];
+    if (!ex || typeof Fotos === 'undefined' || !Fotos.ALTS) return [];
+    const idOf = (name) => (Fotos.of(exKey(name)) || {}).id, id = idOf(ex.name);
+    const today = new Set(session.exercises.map((e) => idOf(e.name))), mine = ownNames(idOf);
+    return PAIN.filter((p) => p.from.includes(id)).map((p) => ({ zone: p.zone,
+      alts: p.to.slice(p.to.indexOf(id) + 1).filter((x) => !today.has(x))
+        .map((x) => { const a = Fotos.ALTS.find((y) => y.id === x); return { name: mine.get(x) || a.name, eq: a.eq }; }) }))
+      .filter((p) => p.alts.length);
   }
 
   /** Cambia un ejercicio de la sesión en curso por otro, SOLO en esta sesión (la rutina no se toca).
@@ -2312,7 +2357,7 @@
     exerciseNames, progress,
     exportJSON, parseImport, replaceAll, resetRoutine, exportCSV, markExported, sessionsSinceExport, getPref, setPref, opt, setOpt, resetHelp, restStart, restClear, restGet,
     backup, listBackups, restoreBackup, restoreState, dailyBackup, listDaily, restoreDaily, lostExtras, recoverExtras, currentSig: () => contentSig(state), lostRoutineInfo: () => lostRoutineInfo(false), recoverRoutineInfo, routineSplitSuggestion, splitRoutineAt, fillEffort, fillRoutineGaps, allowBulk, takeBulkOk, setRoutine, upsertSession, removeSession, resetToSeed,
-    swapExercise, alternatives, parseRoutineImport, replaceRoutine, savedRoutines, useSavedRoutine, deleteSavedRoutine,
+    swapExercise, alternatives, painAlternatives, parseRoutineImport, replaceRoutine, savedRoutines, useSavedRoutine, deleteSavedRoutine,
     /** Forma normalizada (para que cloud.js compare CONTENIDO, sin importar orden ni campos vacíos). */
     canonSession: (x) => { const { updatedAt, ...rest } = normSession(x); return rest; },
     canonRoutine: (r) => normalize({ routine: r }).routine,

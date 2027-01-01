@@ -667,15 +667,20 @@
     if (!ui.swap || ui.swap.sid !== s.id || ui.swap.i !== i) {
       return `<button class="link-btn" data-act="swap-ex" data-i="${i}">Cambiar ${withName ? esc(ex.name) : 'ejercicio'}</button>`;
     }
-    const alts = S.alternatives(s, i), eq = ui.swap.eq || '';
+    const pains = S.painAlternatives(s, i), pain = pains.find((p) => p.zone === ui.swap.pain);
+    const alts = pain ? pain.alts : S.alternatives(s, i), eq = (!pain && ui.swap.eq) || '';
     const eqs = ['Mancuernas', 'Peso corporal'].filter((q) => alts.some((a) => a.eq === q));
-    const list = alts.filter((a) => !eq || a.eq === eq).slice(0, 5);
+    const list = alts.filter((a) => !eq || a.eq === eq).slice(0, pain ? 7 : 5);
     const sug = !alts.length ? '' : `
         <p class="swap-t">Cambiar ${esc(ex.name)} por <span class="muted">(solo hoy)</span></p>
-        ${eqs.length && alts.length > 5 ? `<div class="chips" role="group" aria-label="Equipo">${['', ...eqs].map((q) =>
+        ${pains.length ? `<div class="chips" role="group" aria-label="Zona que molesta"><span class="muted">Me molesta:</span>${pains.map((p) =>
+          `<button class="chip ${p === pain ? 'on' : ''}" aria-pressed="${p === pain}" data-act="swap-pain" data-zone="${p.zone}">${p.zone}</button>`).join('')}</div>` : ''}
+        ${pain ? '<p class="swap-p">Primero probá con menos peso y más repeticiones. Si sigue, cambiá:</p>' : ''}
+        ${!pain && eqs.length && alts.length > 5 ? `<div class="chips" role="group" aria-label="Equipo">${['', ...eqs].map((q) =>
           `<button class="chip ${q === eq ? 'on' : ''}" aria-pressed="${q === eq}" data-act="swap-eq" data-eq="${q}">${q || 'Todo'}</button>`).join('')}</div>` : ''}
         <div class="swap-alts">${list.map((a) =>
-          `<button data-act="swap-go" data-name="${esc(a.name)}"><span>${esc(a.name)}</span><small>${esc(a.eq)}</small></button>`).join('')}</div>`;
+          `<button data-act="swap-go" data-name="${esc(a.name)}"><span>${esc(a.name)}</span><small>${esc(a.eq)}</small></button>`).join('')}</div>
+        ${pain ? '<p class="swap-p muted">Si el dolor es fuerte o no mejora en unas semanas, consultá a un médico.</p>' : ''}`;
     return `<div class="stack swap-box">${sug}
         <label>${sug ? 'O escribí otro' : `Cambiar ${esc(ex.name)} por (solo hoy; la rutina no cambia)`}
           <input data-swap list="ex-names" autocomplete="off" enterkeyhint="done" placeholder="Nombre del ejercicio"></label>
@@ -2672,6 +2677,10 @@ Si entendiste, pedime la rutina.`;
       case 'swap-eq':
         ui.swap.eq = btn.dataset.eq; render();
         { const on = document.querySelector('.swap-box .chip.on'); if (on) on.focus({ preventScroll: true }); }
+        break;
+      case 'swap-pain':
+        ui.swap.pain = ui.swap.pain === btn.dataset.zone ? '' : btn.dataset.zone; render();   // tocarla de nuevo la saca
+        { const b = document.querySelector(`.swap-box [data-zone="${btn.dataset.zone}"]`); if (b) b.focus({ preventScroll: true }); }
         break;
       case 'swap-cancel': ui.swap = null; render(); break;
       case 'swap-go': {
